@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="605" viewBox="0 0 910 605" role="img" aria-labelledby="title desc">
+<title id="title">How DukaanTrace turns a bill into a verifiable record</title>
+<desc id="desc">Read across the top row. After merchant confirmation, the ledger feeds a policy calculation and disaster replay, and a counterfoil with a QR check. Counterfoil evidence and policy results feed a second approval for dossier export or mock submission. A separate settlement receipt supplies an optional payment reference. Animated dots follow the fixed arrows.</desc>
+<defs>
+  <linearGradient id="paper" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#0a333d"/><stop offset="1" stop-color="#131f30"/></linearGradient>
+  <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1l6 3-6 3" fill="none" stroke="#83c9c3" stroke-width="1.4"/></marker>
+</defs>
+<style>
+text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif}.title{font-size:32px;font-weight:700;fill:#fff6e6}.caption{font-size:16px;fill:#bbd8d8}.card{fill:#113e48;stroke:#497682}.human .card{fill:#ffe2ae;stroke:#ffbf65}.end .card{fill:#174f50;stroke:#6fa9a4}.source .card{fill:#21384a;stroke:#677f90}.label{font-size:20px;font-weight:650;fill:#f4fbf6}.sub{font-size:13px;fill:#c1d8d9}.num{font:600 12px monospace;fill:#8cd7c9}.human .label,.human .num{fill:#343523}.human .sub{fill:#504e3d}.wire{fill:none;stroke:#83c9c3;stroke-width:2;marker-end:url(#arrow)}.pulse{fill:none;stroke:#ffcf80;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 99;opacity:0;animation:flow 6s linear infinite}.note{font-size:14px;fill:#c4d8da}
+@keyframes flow{0%{stroke-dashoffset:0;opacity:0}2%{opacity:1}15%{stroke-dashoffset:-97;opacity:1}16%,100%{stroke-dashoffset:-99;opacity:0}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+</style>
+<rect width="910" height="605" rx="18" fill="url(#paper)"/>
+<text x="32" y="49" class="title">The journey of a supplier bill</text>
+<text x="32" y="78" class="caption">Follow the arrows. Amber cards mark the merchant’s two decisions.</text>
+<path class="wire" d="M272 148h61"/><path class="pulse" pathLength="100" d="M272 148h61" style="animation-delay:0s"/>
+<path class="wire" d="M575 148h61"/><path class="pulse" pathLength="100" d="M575 148h61" style="animation-delay:0.8s"/>
+<path class="wire" d="M758 188v50"/><path class="pulse" pathLength="100" d="M758 188v50" style="animation-delay:1.6s"/>
+<path class="wire" d="M638 280h-61"/><path class="pulse" pathLength="100" d="M638 280h-61" style="animation-delay:2.4s"/>
+<path class="wire" d="M335 280h-61"/><path class="pulse" pathLength="100" d="M335 280h-61" style="animation-delay:3.2s"/>
+<path class="wire" d="M758 320v50"/><path class="pulse" pathLength="100" d="M758 320v50" style="animation-delay:2.4s"/>
+<path class="wire" d="M638 412h-61"/><path class="pulse" pathLength="100" d="M638 412h-61" style="animation-delay:3.2s"/>
+<path class="wire" d="M455 320v50"/><path class="pulse" pathLength="100" d="M455 320v50" style="animation-delay:3.2s"/>
+<path class="wire" d="M335 412h-61"/><path class="pulse" pathLength="100" d="M335 412h-61" style="animation-delay:4s"/>
+<path class="wire" d="M758 495v-41" stroke-dasharray="4 4"/><path class="pulse" pathLength="100" d="M758 495v-41" style="animation-delay:2s"/>
+<g class="source" transform="translate(32 108)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">01</text><text class="label" x="15" y="43">Supplier bill</text><text class="sub" x="15" y="64">Printed image or PDF</text></g>
+<g class="normal" transform="translate(335 108)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">02</text><text class="label" x="15" y="43">Read &amp; scan</text><text class="sub" x="15" y="64">Local OCR or PDF text</text></g>
+<g class="human" transform="translate(638 108)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">03</text><text class="label" x="15" y="43">Merchant review</text><text class="sub" x="15" y="64">Correct fields, then confirm</text></g>
+<g class="normal" transform="translate(638 240)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">04</text><text class="label" x="15" y="43">Ledger writer</text><text class="sub" x="15" y="64">Append and seal in SQLite</text></g>
+<g class="normal" transform="translate(335 240)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">05</text><text class="label" x="15" y="43">Policy engine</text><text class="sub" x="15" y="64">Evaluate typed facts in Z3</text></g>
+<g class="end" transform="translate(32 240)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">06</text><text class="label" x="15" y="43">Disaster replay</text><text class="sub" x="15" y="64">Step through the scenario</text></g>
+<g class="normal" transform="translate(638 372)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">07</text><text class="label" x="15" y="43">Counterfoil</text><text class="sub" x="15" y="64">Bill, entry hash and QR</text></g>
+<g class="human" transform="translate(335 372)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">08</text><text class="label" x="15" y="43">Dossier approval</text><text class="sub" x="15" y="64">Approve this evidence bundle</text></g>
+<g class="end" transform="translate(32 372)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">09</text><text class="label" x="15" y="43">PDF / JSON</text><text class="sub" x="15" y="64">Export or queue for mock review</text></g>
+<g class="source" transform="translate(638 495)"><rect class="card" width="240" height="80" rx="9"/><text class="num" x="15" y="19">↳</text><text class="label" x="15" y="43">Settlement receipt</text><text class="sub" x="15" y="64">Deduplicated payment event</text></g>
+<text x="32" y="526" class="note">A settlement can supply a UTR for the counterfoil.</text>
+<text x="32" y="550" class="note">Only a confirmed inventory entry changes the stock balance.</text>
+</svg>

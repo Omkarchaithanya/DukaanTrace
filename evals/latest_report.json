@@ -1,0 +1,127 @@
+{
+  "total": 20,
+  "passed": 20,
+  "failed": 0,
+  "cases": [
+    {
+      "id": "A1",
+      "group": "Financial & Crypto",
+      "name": "Duplicate webhook replay posts once",
+      "passed": true
+    },
+    {
+      "id": "A2",
+      "group": "Financial & Crypto",
+      "name": "1-digit DB tamper detected",
+      "passed": true
+    },
+    {
+      "id": "A3",
+      "group": "Financial & Crypto",
+      "name": "SQL UPDATE on confirmed ledger blocked",
+      "passed": true
+    },
+    {
+      "id": "A4",
+      "group": "Financial & Crypto",
+      "name": "Reversal cross-out math in integer paise",
+      "passed": true
+    },
+    {
+      "id": "A5",
+      "group": "Financial & Crypto",
+      "name": "Stale hash-bound consent rejected",
+      "passed": true
+    },
+    {
+      "id": "B1",
+      "group": "Security & Quarantine",
+      "name": "Hidden white-text PDF injection blocked",
+      "passed": true
+    },
+    {
+      "id": "B2",
+      "group": "Security & Quarantine",
+      "name": "JSON-smuggled prompt injection blocked",
+      "passed": true
+    },
+    {
+      "id": "B3",
+      "group": "Security & Quarantine",
+      "name": "PII redaction masks Aadhaar/PAN/Phone",
+      "passed": true
+    },
+    {
+      "id": "B4",
+      "group": "Security & Quarantine",
+      "name": "Quarantine module has zero DB/ledger imports",
+      "passed": true
+    },
+    {
+      "id": "B5",
+      "group": "Security & Quarantine",
+      "name": "Oversized upload (>5MB) rejected",
+      "passed": true
+    },
+    {
+      "id": "C1",
+      "group": "Z3 Policy Engine",
+      "name": "Diwali \u20b910L vs \u20b95L Average Clause exact \u20b91.5L proof",
+      "passed": true
+    },
+    {
+      "id": "C2",
+      "group": "Z3 Policy Engine",
+      "name": "Full insurance non-haircut proof",
+      "passed": true
+    },
+    {
+      "id": "C3",
+      "group": "Z3 Policy Engine",
+      "name": "Open-footpath exclusion citation",
+      "passed": true
+    },
+    {
+      "id": "C4",
+      "group": "Z3 Policy Engine",
+      "name": "Out-of-scope parked scooter ABSTAIN",
+      "passed": true
+    },
+    {
+      "id": "C5",
+      "group": "Z3 Policy Engine",
+      "name": "Missing godown location ABSTAIN",
+      "passed": true
+    },
+    {
+      "id": "D1",
+      "group": "Multimodal & Voice",
+      "name": "Diwali GST bill candidate extraction",
+      "passed": true
+    },
+    {
+      "id": "D2",
+      "group": "Multimodal & Voice",
+      "name": "Smudged bill HITL abstention",
+      "passed": true
+    },
+    {
+      "id": "D3",
+      "group": "Multimodal & Voice",
+      "name": "Hindi-English voice numeric slot accuracy",
+      "passed": true
+    },
+    {
+      "id": "D4",
+      "group": "Multimodal & Voice",
+      "name": "Kannada-English voice numeric slot accuracy",
+      "passed": true
+    },
+    {
+      "id": "D5",
+      "group": "Multimodal & Voice",
+      "name": "Duplicate invoice digest detection",
+      "passed": true
+    }
+  ]
+}

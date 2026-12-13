@@ -1,0 +1,122 @@
+<div align="center">
+  <img src="frontend/public/bahi-mark.svg" width="72" height="72" alt="">
+  <h1>DukaanTrace</h1>
+  <p><strong>A local-first evidence ledger for Indian merchants</strong></p>
+  <p><a href="#quickstart">Run locally</a> · <a href="#how-it-works">Architecture in motion</a> · <a href="#follow-one-bill">Judge walkthrough</a> · <a href="docs/AGENT_HANDOFF.md">Developer guide</a></p>
+</div>
+
+A payment receipt can tell a shopkeeper when money moved. After a flood, the harder question is **which goods were on the shelves?** DukaanTrace links the original supplier bill, the merchant’s corrections and a verifiable ledger entry. A merchant can then rehearse a loss against the recorded stock and assemble an evidence dossier.
+
+Built for the **Paytm Build for India AI Hackathon · Merchant Business Cover**. The demo runs on one laptop with React, FastAPI, SQLite and Z3.
+
+## What you can do
+
+- **Bring your own bill.** Read a printed English invoice locally, inspect the extracted text and correct the draft before confirming it. [See an unfamiliar bill under review](docs/screenshots/unfamiliar-bill-review.png)
+- **Trace a purchase or return.** Inspect the original evidence, verify the entry chain, or cross out a return while preserving the purchase history. [Open the evidence passport](docs/screenshots/passport.png)
+- **Test a loss scenario.** Change the inputs, inspect the synthetic policy clause and see the calculation in integer paise. Missing facts trigger a request for clarification. [See the policy lab](docs/screenshots/policy.png)
+- **Hand over the evidence.** Approve a snapshot for PDF or JSON export, or send it to the local mock broker queue. [See the replay workspace](docs/screenshots/replay.png)
+
+## Quickstart
+
+From the repository root in **Windows PowerShell**, use Python 3.13 and Node.js 22.12 or newer. Initial dependency installation requires internet access. After installation and build, the demo and English OCR run locally without provider keys.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install fastapi uvicorn pydantic z3-solver reportlab pypdf python-multipart pytest httpx
+npm --prefix frontend ci
+npm --prefix frontend run build
+.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8008
+```
+
+Open the [merchant workspace](http://127.0.0.1:8008/) or [interactive API docs](http://127.0.0.1:8008/docs). On first start, the backend seeds an empty database with the demo shop. For a fresh rehearsal, choose **Judge Controls → Open clean demo**.
+
+<details>
+<summary><strong>Frontend development and local configuration</strong></summary>
+
+Keep the backend on port 8008 and run `npm --prefix frontend run dev` in a second terminal. Vite serves the [development UI](http://localhost:5173) and proxies API calls to FastAPI. The npm package lives in `frontend/`.
+
+| Setting | When to use it |
+|---|---|
+| `BAHI_DB_PATH` | Give a rehearsal its own persistent SQLite file. Defaults to `data/bahi_sakshi.db`. |
+| `BAHI_API_ORIGIN` | Point the Vite development proxy at a different backend port. |
+| `BAHI_VERIFICATION_ORIGIN` | Set a reachable read-only verification origin for QR scans on another device. |
+
+</details>
+
+### Your first API call
+
+With the server running, verify the current merchant ledger from a second PowerShell terminal.
+
+```powershell
+$chain = Invoke-RestMethod http://127.0.0.1:8008/api/v1/ledger/verify
+$chain | Select-Object valid, total_entries, merkle_root, corrupted_entry_id
+```
+
+On a fresh seeded shop, expect a valid chain with two entries. The service computes the root from the stored records. The judge’s tamper exercise runs in a separate browser workspace, so a fresh terminal request continues to verify the base shop.
+
+## How it works
+
+[![Animated architecture diagram showing bill intake, merchant confirmation, ledger, policy evaluation, counterfoil verification and dossier approval](docs/architecture-flow.svg)](docs/architecture-flow.svg)
+
+Read across the top row to the first amber card. **Confirm** appends the entry. From there, the ledger feeds two readers: the policy engine rehearses a hypothetical loss, and the counterfoil resolves the source evidence. Their outputs meet at the second amber card, where the merchant chooses what to export. The dashed line is an optional settlement reference. [Open the full-size SVG](docs/architecture-flow.svg) · [Read the backend contracts](docs/AGENT_HANDOFF.md#http-map)
+
+## Follow one bill
+
+![Merchant dashboard showing confirmed stock, demo cover and the latest receipt](docs/screenshots/bahi.png)
+
+Open **Start judge walkthrough** for the guided tour, or try this experiment in a clean demo shop. Watch the **confirmed stock** column as you go.
+
+| What you do | What the shop records | Confirmed stock |
+|---|---|---:|
+| Open the seeded ledger | ₹5 lakh of illustrative cover. Equipment has its own balance. | ₹6,00,000 |
+| In **Intake**, open **Diwali ₹4L GST Bill** | A candidate with a supplier, items and amount, ready for review. | ₹6,00,000 |
+| Send the ₹4 lakh settlement, then replay it | One payment receipt. The duplicate delivery returns the original receipt. | ₹6,00,000 |
+| Check the fields and confirm the bill once | A new ledger entry linked to the bill digest and the merchant’s confirmation. | ₹10,00,000 |
+| Rehearse a ₹3 lakh flood loss at the insured premises | The synthetic average-clause calculation returns ₹1.5 lakh: ₹3 lakh × ₹5 lakh ÷ ₹10 lakh. | ₹10,00,000 |
+
+Open **Counterfoil** to inspect the evidence passport and verify the chain. Try **Simulate 1-digit tamper** to see which entry fails verification in a disposable copy. The merchant can also approve a PDF or JSON dossier and submit it to the **Mock PIBPL Broker Queue**.
+
+<details>
+<summary><strong>Try a bill the demo has never seen</strong></summary>
+
+Upload a clear printed English PNG or JPEG, or a PDF with selectable text, up to 5 MB. Images use an English OCR worker bundled with the app. Open **What DukaanTrace read** to compare the masked transcription with the proposed fields. Correct the supplier, item, date or amount, then confirm. For a scanned PDF, upload a clear page image. Hindi and Kannada intake currently accepts transcripts.
+
+![Review of an unfamiliar invoice showing extracted text and editable fields before confirmation](docs/screenshots/unfamiliar-bill-review.png)
+
+</details>
+
+[Phone layout](docs/screenshots/mobile-ledger.png) · [Evidence passport](docs/screenshots/passport.png) · [Tamper detection](docs/screenshots/tamper.png) · [Disaster replay](docs/screenshots/replay.png)
+
+> [!NOTE]
+> This is a hackathon sandbox. Policy outputs are hypothetical. Settlement events, Soundbox nudges and broker submissions are simulated. The local hash chain supports integrity checks. Insurance decisions, money movement and legal digital signatures are outside the demo.
+
+## Repository guide
+
+| If you are working on… | Start here |
+|---|---|
+| Merchant UI, judge walkthrough or bill reading | [React and TypeScript screens](frontend/src/components/), [browser OCR worker setup](frontend/src/readBillImage.ts) |
+| HTTP requests, consent and persistence | [FastAPI router](backend/app/routers/api.py), [Pydantic schemas](backend/app/models/schemas.py), [SQLite tables and triggers](backend/app/db.py) |
+| Money, returns and evidence integrity | [Ledger service](backend/app/ledger/service.py), [settlement service](backend/app/webhooks/service.py). Amounts use integer paise. Returns append a linked entry and cannot exceed the original entry’s remaining value. |
+| Rules, abstention and exports | [Synthetic rule catalog](backend/app/policy_z3/rules.py), [Z3 evaluator](backend/app/policy_z3/engine.py), [dossier generation](backend/app/dossier/). Missing facts or unsupported questions can yield an abstention. |
+
+## Verify a change
+
+```powershell
+.venv\Scripts\python.exe -m pytest backend/tests -q
+$env:PYTHONIOENCODING = 'utf-8'
+.venv\Scripts\python.exe -m evals.run_evals
+npm --prefix frontend run build
+```
+
+The last recorded backend run passed **28 tests** with one Starlette test-client deprecation warning. The separate evaluation harness recorded **20/20 cases** across financial integrity, document handling, policy and intake. The suites overlap. [Case-by-case results](evals/latest_report.json)
+
+For browser acceptance, run `node frontend/tests/workspaces.mjs` after building, with Playwright and Chromium available. The harness starts an isolated backend, uploads a generated bill, exercises confirmation, verification, replay and downloads, and checks five workspaces at six viewport widths. The handoff documents the browser path overrides and recorded results. [Browser harness](frontend/tests/workspaces.mjs) · [Engineering handoff](docs/AGENT_HANDOFF.md)
+
+## Contributing and roadmap
+
+Start with the [engineering invariants](AGENTS.md). For a change to money, ingestion or exports, include the input, the expected ledger effect and a reproducible check. For an interface change, include desktop and phone screenshots and exercise the affected step in the judge walkthrough. Use synthetic bills in contributions to keep merchant data private.
+
+The next engineering milestones are OS-level isolation for the document parser, durable pause/resume for invoice review, purpose-specific consent and human review of insurer wording. Today’s scanner runs inside FastAPI, and the policy lab uses a versioned synthetic rule set. [Delivery plan](implementation_plan.md) · [Completed work and open gates](docs/AGENT_HANDOFF.md)
+
+**License status.** The repository currently has no project-level license file.
+

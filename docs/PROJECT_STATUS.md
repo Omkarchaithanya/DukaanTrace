@@ -1,0 +1,88 @@
+# DukaanTrace project status · 13 December 2026
+
+## Judge-facing redesign
+
+The closing-time dashboard now uses locally bundled, generated kirana artwork. A merchant can review a bill directly. A judge can select **Start judge walkthrough** to move through five live workspaces with a prompt for each act. Advancing the guide changes the view only. Intake displays a scan indicator during reading, and replay changes its scene palette with the selected incident. The interface respects the system reduced-motion setting.
+
+The production build and 28 backend tests passed (one test-client deprecation warning). Browser coverage includes all five walkthrough prompts, six viewport widths, a new bill outside the fixtures, verification, dossier and replay. [Desktop](screenshots/bahi.png) · [Phone](screenshots/mobile-ledger.png)
+
+Skills used: frontend-design and motion-foundations. Skipped animejs-animation because the existing motion stack and CSS cover these interactions.
+
+DukaanTrace replaces Parchi as the product name. The dashboard puts a flood scenario beside the latest confirmed ledger receipt. Judges can review a bill or rehearse a loss directly. The invoice desk places the source and editable candidate side by side on desktop and stacks them on mobile.
+
+The production frontend built successfully. Backend verification returned **28 passed, 1 warning** (Starlette test-client deprecation). Browser checks passed across all five workspaces at six widths, including intake, policy proof, dossier, QR and tamper flows. An unfamiliar PNG yielded ₹1,831.37, prompted for a missing date, retained its extracted text after reload and produced one linked entry after confirmation.
+
+[Dashboard screenshot](screenshots/bahi.png) · [Invoice review screenshot](screenshots/unfamiliar-bill-review.png) · [Judge pitch and remaining product gaps](JUDGE_PITCH.md)
+
+## Earlier slice reports
+
+The project owner approved Phase 0. Its deliverables are the [PID](prd.md), [architecture](architecture.md), [skills inventory](SKILLS_INVENTORY.md) and [four-slice plan](../implementation_plan.md).
+
+| Area | Completed or available | Remaining acceptance work |
+|---|---|---|
+| Design | Proposed database schema exercised in memory, ledger mutation triggers checked, 12 synthetic clause hashes checked and the example payout proved in Z3. | Ship the versioned schema and migrate or archive historical data. |
+| Ledger and settlements | Integer-paise writer, linked adjustments, SQLite triggers, hash-chain and Merkle verification, basic replay receipt. | Enforce both ingestion credentials on every path, handle concurrent deliveries, separate equipment from stock and test reversal limits. |
+| Intake | Upload and candidate review, sample voice transcripts, scanner and low-confidence flow. | Restricted OS process, granular consent, durable LangGraph interrupts, restart and reconnect tests. |
+| Policy | Synthetic versioned evaluator and abstention UI. | Correct the mis-scaled enterprise ceiling in a new version, separate insured classes and obtain human review before enabling real wording. |
+| Interface and exports | Five views, responsive layout, evidence passport, replay, mock queue and PDF/JSON downloads. | Bind approved selection and scenario to a session and purpose, verify stable exports, and rehearse both replay scenarios offline. |
+| QA and startup | Earlier prototype verification recorded 19 backend tests and 20 evaluation cases passing. A direct API health probe returned OK during startup troubleshooting. | Record new results after each implementation change. Confirm the frontend and API work through one browser origin. The frontend package runs with npm --prefix frontend run dev from the repository root. |
+
+Historical passes describe the prototype tested at that time. Completion requires the gates in the approved plan, including a timed five-act browser run, current screenshots and an offline runbook.
+
+## First implementation checkpoint after approval
+
+The settlement simulator now requires a client payload hash. It recomputes that hash before looking up a receipt and serializes concurrent writers before checking the idempotency key. The frontend generates the matching digest. A regression assertion verifies that changing the amount while retaining the old digest fails.
+
+The workspace pytest run using a fresh temporary directory returned **19 passed, 1 warning in 8.50s**. The warning concerns the FastAPI test client's HTTP dependency. The UTF-8 evaluation run returned **20/20 passed**. The following upload checkpoint supersedes this initial test count. The five-act browser rehearsal and restricted-process checks remain open.
+
+
+## Latest verified status
+
+Uploads now require both an idempotency key and SHA-256 digest. Missing either returns HTTP 422. Final pytest output was **20 passed, 1 warning in 6.33s**. The evaluation harness returned **20/20 passed** and the production frontend build succeeded. In a separate synthetic database the browser displayed a duplicate settlement receipt for the same key and one unconfirmed candidate after a Diwali bill upload. The review instance runs at http://127.0.0.1:8020/. The remaining Slice 1 work includes concurrent-delivery regression tests, class-aware inventory, reversal bounds and the versioned schema migration.
+
+## Slice 1 concurrency, returns and class balances · 13 December
+
+Two API requests were released together from a thread barrier. Each request opened its own SQLite connection. For both invoice upload and settlement delivery, the responses shared the same business receipt, exactly one response indicated replay, and the database contained one receipt and no additional confirmed ledger entries.
+
+The ledger writer now takes a write transaction before reading remaining value. After a partial return, a request exceeding the remaining value by one paise failed. Two concurrent requests then tried to return the exact remainder. One succeeded, the other received HTTP 400, subsequent returns failed, and chain verification passed.
+
+Stock and equipment project separately from the original entry type. A fridge return reduces equipment only. New disposable fixtures seed ₹6 lakh of stock and ₹2.5 lakh of equipment. Existing entries retain their recorded values. The tamper simulation now changes a digit while populating a separate database, and fresh-workspace seeding no longer disables ledger triggers.
+
+Verification: **23 passed, 1 warning in 12.32s**; **20/20** offline evaluation cases; production frontend built in **7.18s**. The warning is the existing Starlette test-client deprecation. Remaining Slice 1 gates include the versioned seal/schema, consent history and migration rehearsal. Slices 2–4 remain open.
+
+Consent decisions now append an immutable revision in the same transaction as the current consent state. Historical decisions are not reconstructed. Independent permissions for intake, inference, export and queue remain pending. The browser showed ₹6,00,000 stock and ₹2,50,000 equipment separately on the new review instance at http://127.0.0.1:8021/.
+Latest verification after the consent-history change: **24 passed, 1 warning in 11.56s** and **20/20 evaluations passed**. Frontend production build passed. Skills used: designing-data-intensive-applications and database-design for transaction boundaries, projections and append-only history.
+
+## Judge acceptance run · 13 December 2026
+
+| Judge surface | Evidence and result |
+|---|---|
+| Bahi and judge drawer | Stock and equipment shown separately, consent revoked and granted, drawer opened/closed, fresh demo reset. Soundbox Play control exercised in headless Edge. Physical audio and pronunciation require an audible device rehearsal. |
+| Intake | Exact sample image opens a pending candidate; confirmation affects the ledger. Smudged image abstains, suspicious text is blocked, renamed ordinary input receives no invented invoice amount. Structured JSON and original-evidence preview exercised. Hindi and Kannada text samples produce purchase and return drafts. A novel INR 127.65 purchase gives 12,765 paise; a separate return without an amount asks for clarification. |
+| Settlement and ledger | A duplicate delivery replays the original receipt. Concurrent delivery, immutable rows, partial returns, over-returns, merchant consent, chain verification, safe copy tamper and restoration are covered by the backend suite. |
+| Counterfoil and verification | Original evidence preview, full-screen passport, selected dossier, entry JSON/PDF endpoints, QR/public page in a separate browser context, verified/tampered states, limited public fields and service-unavailable state. |
+| Policy | Synthetic Z3 rule version 2026.2. Tests at the ₹5 crore boundary and one paise above. Non-round losses vary the computed output, unknown premises and unsupported questions abstain. The ₹10 lakh stock / ₹5 lakh cover illustration uses backend arithmetic. |
+| Replay and exports | Both scenarios and all five stages exercised. PDF and JSON download, mock queue, stale consent/snapshot rejection, duplicate submission returning one receipt and repeat PDF byte equality were tested. |
+| Layout and runtime | Bahi, Intake, Counterfoil, Policy and Replay at 390, 768, 1024, 1280, 1440 and 1920 CSS pixels. Browser harness checks horizontal overflow and uncaught page errors. Screenshots are under docs/screenshots. |
+
+Fixed during review: filename-triggered synthetic amounts, a fabricated ₹42,000 voice-return fallback and prefilled voice metadata, an incorrect enterprise-cap unit, unrecognized free-text queries falling through to numeric policy results, repeat queue inserts, export-time PDF variance and a narrow-screen receipt overflow.
+
+Final backend test output: **27 passed, 1 warning in 7.65s**. The warning is the existing Starlette TestClient dependency deprecation. Evaluation output: **20/20 passed**. TypeScript and production Vite build passed. These are separate suites with overlapping cases.
+
+**Limits of acceptance.** Known invoice images and text examples are explicitly synthetic. Offline intake does not perform general image OCR or microphone transcription. The worker capability evaluation checks imports; it does not demonstrate OS confinement. Durable LangGraph restart/resume, granular purpose/session approval and human approval of insurer wording remain open. Hash seals demonstrate local integrity. Physical Soundbox hardware, remote-device QR connectivity, printer output, and live broker/provider integrations were outside this local browser run. A same-snapshot PDF equality check covers the dossier export path.
+
+## Parchi identity and judge introduction
+
+The merchant-facing prototype is now **Parchi**. The overview opens with a hypothetical flood question, live ledger and cover figures and a direct route to invoice intake. The paper-slip mark is used in navigation, verification, passports and the favicon. See [judge pitch and product review](JUDGE_PITCH.md).
+
+## Unfamiliar invoice intake · implemented and browser-tested
+
+A judge can now upload an unfamiliar PNG/JPEG bill for local English OCR, or a PDF with an embedded text layer. Intake presents **What Parchi read** beside the editable candidate. A text view with supported PII patterns masked is stored separately from the original bytes. Both the text and pending candidate survive a reload. The two named demo images retain their explicit preset label.
+
+**Observed end-to-end:** The browser rendered a new Orchard Paper House invoice to PNG with a run-specific total of ₹4,789.70 and an unreadable date. It uploaded the image through the normal file input. Parchi read the supplier, “Packing cartons” and **478,970 paise**, requested the date and left the confirmed stock unchanged. After reload, the reviewer entered 11 December 2026 and changed the description to “Packing cartons, 2 bundles”. Confirmation appended exactly one entry with those corrections and the original file digest. Stock increased by exactly 478,970 paise and the chain verified. [Browser review screenshot](screenshots/unfamiliar-bill-review.png)
+
+A separately generated PDF contained two conflicting grand totals. The backend read its supplier and date, masked its contact email, and requested the amount. The backend run returned **28 passed, 1 warning in 11.92s**; the offline evaluation harness returned **20/20 passed**. The production build passed and the five-workspace browser harness exercised the image flow alongside the existing demo.
+
+**Scope:** The reader proposes fields from recognizable printed labels. It does not reconcile arbitrary multi-line item tables or establish ownership. For handwritten, non-English or image-only PDF bills, a judge may need to enter fields manually or upload a clear page image. The browser supplies untrusted OCR text; the server validates and scans it, and the merchant confirms the actual ledger values.
+
+Final repeat on the shipped build: a newly rendered bill for **₹3,149.11** also passed OCR, reload, correction, one-entry confirmation and chain verification. The linked screenshot shows this second run. All five workspaces passed at six viewport widths.

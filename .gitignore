@@ -1,0 +1,28 @@
+# Local configuration, user documents and databases
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-*
+*.sqlite*
+*.pem
+*.key
+
+# Installed tools and generated build output
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+*.log
+
+# Machine-specific tooling and private research working notes
+.agents/
+.claude/
+agent/skills/
+docs/SKILLS_INVENTORY.md
+docs/research/*gmail*
+docs/research/*Gmail*
