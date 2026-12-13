@@ -2,7 +2,7 @@
   <img src="frontend/public/bahi-mark.svg" width="72" height="72" alt="">
   <h1>DukaanTrace</h1>
   <p><strong>A local-first evidence ledger for Indian merchants</strong></p>
-  <p><a href="#quickstart">Run locally</a> · <a href="#how-it-works">Architecture in motion</a> · <a href="#follow-one-bill">Judge walkthrough</a> · <a href="docs/AGENT_HANDOFF.md">Developer guide</a></p>
+  <p><a href="#quickstart">Run locally</a> · <a href="#how-it-works">Architecture in motion</a> · <a href="#follow-one-bill">Judge walkthrough</a> · <a href="docs/STAGE1_SUBMISSION.md">Stage 1 submission</a> · <a href="docs/AGENT_HANDOFF.md">Developer guide</a></p>
 </div>
 
 A payment receipt can tell a shopkeeper when money moved. After a flood, the harder question is **which goods were on the shelves?** DukaanTrace links the original supplier bill, the merchant’s corrections and a verifiable ledger entry. A merchant can then rehearse a loss against the recorded stock and assemble an evidence dossier.
@@ -18,7 +18,7 @@ Built for the **Paytm Build for India AI Hackathon · Merchant Business Cover**.
 
 ## Quickstart
 
-From the repository root in **Windows PowerShell**, use Python 3.13 and Node.js 22.12 or newer. Initial dependency installation requires internet access. After installation and build, the demo and English OCR run locally without provider keys.
+From the repository root in **Windows PowerShell**, use Python 3.13 and Node.js 22.12 or newer. Initial dependency installation requires internet access. After installation and build, OCR and the strict label reader work without provider keys. Set XAI_API_KEY in the server environment to enable one xAI quote request per eligible bill. BAHI_LLM_MODEL overrides grok-4-fast. Without a key or on a provider error, Intake reports that Grok did not run. Sample images bypass the model.
 
 ```powershell
 python -m venv .venv
@@ -64,7 +64,7 @@ Read across the top row to the first amber card. **Confirm** appends the entry. 
 
 ![Merchant dashboard showing confirmed stock, demo cover and the latest receipt](docs/screenshots/bahi.png)
 
-Open **Start judge walkthrough** for the guided tour, or try this experiment in a clean demo shop. Watch the **confirmed stock** column as you go.
+Start with an unfamiliar English invoice. Upload it, compare the reading with the original, supply any missing fields and confirm. Then open a clean demo and use the labelled Diwali fixture for this repeatable experiment. Watch the **confirmed stock** column as you go.
 
 | What you do | What the shop records | Confirmed stock |
 |---|---|---:|
@@ -108,7 +108,7 @@ $env:PYTHONIOENCODING = 'utf-8'
 npm --prefix frontend run build
 ```
 
-The last recorded backend run passed **28 tests** with one Starlette test-client deprecation warning. The separate evaluation harness recorded **20/20 cases** across financial integrity, document handling, policy and intake. The suites overlap. [Case-by-case results](evals/latest_report.json)
+The last recorded backend run passed **48 tests** with one Starlette test-client deprecation warning. The separate evaluation harness recorded **20/20 cases** across financial integrity, document handling, policy and intake. The suites overlap. [Case-by-case results](evals/latest_report.json)
 
 For browser acceptance, run `node frontend/tests/workspaces.mjs` after building, with Playwright and Chromium available. The harness starts an isolated backend, uploads a generated bill, exercises confirmation, verification, replay and downloads, and checks five workspaces at six viewport widths. The handoff documents the browser path overrides and recorded results. [Browser harness](frontend/tests/workspaces.mjs) · [Engineering handoff](docs/AGENT_HANDOFF.md)
 
@@ -119,4 +119,3 @@ Start with the [engineering invariants](AGENTS.md). For a change to money, inges
 The next engineering milestones are OS-level isolation for the document parser, durable pause/resume for invoice review, purpose-specific consent and human review of insurer wording. Today’s scanner runs inside FastAPI, and the policy lab uses a versioned synthetic rule set. [Delivery plan](implementation_plan.md) · [Completed work and open gates](docs/AGENT_HANDOFF.md)
 
 **License status.** The repository currently has no project-level license file.
-

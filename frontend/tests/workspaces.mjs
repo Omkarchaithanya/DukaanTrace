@@ -40,7 +40,7 @@ const api = spawn(
   {
     cwd: root,
     windowsHide: true,
-    env: { ...process.env, BAHI_DB_PATH: join(directory, 'review.db') },
+    env: { ...process.env, XAI_API_KEY: '', BAHI_DB_PATH: join(directory, 'review.db') },
     stdio: ['ignore', 'pipe', 'pipe'],
   },
 );
@@ -119,7 +119,7 @@ try {
   await page.getByRole('button',{name:'Review a bill',exact:true}).click();
   await page.getByRole('button', { name: /Diwali ₹4L/ }).click();
   await page.getByRole('button', { name: /Confirm & Write/ }).waitFor();
-  await page.getByRole('button', { name: /Send Diwali Settlement/ }).click();
+  await page.getByRole('button', { name: /Simulate ₹4L payment callback/ }).click();
   await page.getByText(/Recorded Sandbox Settlement/).waitFor();
   await page.getByRole('button', { name: /Replay Same Idempotency/ }).click();
   await page.getByText(/Duplicate Replayed/).waitFor();
@@ -184,10 +184,15 @@ try {
   await page.locator('.judge-drawer[open]').waitFor();
   await page.keyboard.press('Escape');
   await tab('Policy Z3');
+  await page.getByText(/Hypothetical amount: ₹/).waitFor();
+  assert.equal(await page.getByText(/Z3 VERDICT: PARTIAL/).isVisible(), false);
+  await page.getByText('Show proof', {exact:true}).click();
   await page.getByText(/Z3 VERDICT: PARTIAL/).waitFor();
+  await page.getByText('Show proof', {exact:true}).click();
   await snap('policy');
+  await page.getByText('Location and policy questions', {exact:true}).click();
   await page.getByRole('button', { name: /Test Out-of-Scope/ }).click();
-  await page.getByText(/Z3 VERDICT: ABSTAIN/).waitFor();
+  await page.getByText(/Hypothetical amount: ABSTAIN/).waitFor();
   await tab('Replay');
   await page.getByRole('button', { name: 'Next Step' }).waitFor();
   await snap('replay');
@@ -204,7 +209,7 @@ try {
   const pdfDownload = page.waitForEvent('download');
   await page.getByRole('button', {name:'Download PDF',exact:true}).click();
   assert.equal((await pdfDownload).suggestedFilename(), 'bahi-dossier.pdf');
-  await page.getByRole('button',{name:'Queue in Mock PIBPL Sandbox'}).click();
+  await page.getByRole('button',{name:'Send evidence pack to broker desk (sandbox)'}).click();
   await page.getByText(/Latest queued dossier/).waitFor();
   for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });

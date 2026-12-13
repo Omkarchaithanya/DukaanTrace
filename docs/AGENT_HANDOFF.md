@@ -4,6 +4,8 @@
 
 DukaanTrace helps a shopkeeper answer “What was on my shelves before the flood?” A merchant brings a bill, checks what the app read, corrects it and confirms the purchase. The app links that decision to the original evidence, maintains separate stock and equipment totals, and lets the merchant rehearse a loss against illustrative policy rules. A judge can follow the same path using a bill they supply.
 
+**Reader update.** Unfamiliar non-JSON bill text can be sent to xAI after PII masking when the server has XAI_API_KEY. A single request asks for verbatim quotes. Code checks the spans, parses paise and rejects ambiguous totals. Check the per-bill method for the actual path. Labelled images and structured JSON bypass Grok. Live-provider verification is pending. See [the Stage 1 submission](STAGE1_SUBMISSION.md).
+
 **Delivery status.** A working local hackathon demo spans intake, ledger, evidence verification, policy evaluation, replay and dossier export. The approved plan also contains engineering and acceptance gates that remain open. The project simulates Paytm settlements, Soundbox output and a PIBPL broker queue. It makes no insurance decision or payment. “Bahi-Sakshi” and “Parchi” are earlier product names. Existing Bahi identifiers, URLs, database names and download names can be intentional compatibility details.
 
 ## Start here
@@ -111,7 +113,7 @@ Open [the local app](http://127.0.0.1:8008/) and [API docs](http://127.0.0.1:800
 | `BAHI_VERIFICATION_ORIGIN` | Optional reachable origin for QR links. A phone's loopback address points to the phone. |
 | `BAHI_API_ORIGIN` | Override Vite's development proxy target when the backend uses another port. |
 | `BAHI_PLAYWRIGHT`, `BAHI_CHROMIUM`, `BAHI_PYTHON` | Optional paths for the browser harness to reuse installed tools. |
-| `GEMINI_API_KEY`, `SARVAM_API_KEY` | Configuration checks can report presence. The shipped flow operates locally and health reports live integrations disabled. |
+| `GEMINI_API_KEY`, `SARVAM_API_KEY` | Configuration checks can report presence. The shipped flow operates locally without these providers. Health reports xAI configuration separately. |
 
 ```powershell
 .venv\Scripts\python.exe -m pytest backend/tests -q

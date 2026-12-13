@@ -1,9 +1,9 @@
 """Read explicit invoice fields from untrusted text. Return blanks for ambiguous values."""
 import re
-from datetime import datetime
+from backend.app.perception.grounding import parse_date, printed_totals
 
 from backend.app.models.schemas import CandidateFields
-from backend.app.money import MAX_PAISE
+
 
 
 def read_invoice(text: str) -> CandidateFields:
@@ -18,28 +18,7 @@ def read_invoice(text: str) -> CandidateFields:
 
     supplier = only(values(r"supplier(?: name)?|seller(?: name)?|vendor(?: name)?|sold by|bill from"))
     item = only(values(r"item(?: description)?|description|particulars|product"))
-    dates = set()
-    for raw in values(r"invoice date|bill date|date"):
-        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d %b %Y", "%d %B %Y"):
-            try:
-                dates.add(datetime.strptime(raw, fmt).date().isoformat())
-                break
-            except ValueError:
-                continue
-        else:
-            dates.add(None)
-
-    totals = values(r"grand total|invoice total|total amount|total payable")
-    if not totals:
-        totals = values(r"total")
-    amounts = set()
-    for raw in totals:
-        match = re.fullmatch(r"(?:INR|Rs\.?|₹)?\s*((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}))(?:\.(\d{1,2}))?(?:\s*(?:INR|/-))?", raw, re.I)
-        if match and len(match[1]) <= 20:
-            paise = int(match[1].replace(",", "")) * 100 + int((match[2] or "").ljust(2, "0"))
-            amounts.add(paise if 0 < paise <= MAX_PAISE else None)
-        else:
-            amounts.add(None)
+    dates = {parse_date(raw) for raw in values(r"invoice date|bill date|date")}
     return CandidateFields(supplier_name=supplier, item_summary=item,
-                           invoice_date=only(dates), amount_paise=only(amounts))
-
+                           settlement_utr=only(values(r"settlement utr|utr")),
+                           invoice_date=only(dates), amount_paise=only(printed_totals(text)))

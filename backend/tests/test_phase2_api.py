@@ -438,3 +438,60 @@ def test_unfamiliar_pdf_text_and_ambiguous_totals(client):
     assert reading["missing_fields"] == ["amount_paise"]
     assert reading["candidate"]["amount_paise"] is None
     assert "1,234.99" in reading["read_text"] and "accounts@example.com" not in reading["read_text"]
+
+def test_eligible_upload_uses_text_and_persists_honest_method(client, monkeypatch):
+    import json
+    import httpx
+    from backend.app.routers import api
+
+    text = "Fern Mill\nPacking cartons\nPayable on delivery ₹1,23,456.78"
+    calls = []
+    def respond(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "supplier_quote": "Fern Mill", "item_quote": "Packing cartons",
+            "total_quote": "₹1,23,456.78"})}}]})
+
+    monkeypatch.setenv("BAHI_LLM", "live")
+    monkeypatch.setenv("XAI_API_KEY", "test-only")
+    monkeypatch.setattr(api._extractor, "transport", httpx.MockTransport(respond))
+    before = client.get("/api/v1/ledger").json()["total_confirmed_stock_paise"]
+    raw = text.encode()
+    data = {"idempotency_key": "fresh-document", "payload_hash": hashlib.sha256(raw).hexdigest()}
+    def upload():
+        r = client.post("/api/v1/evidence/upload", files={"file": ("new.txt", raw, "text/plain")}, data=data)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    draft = upload()
+    assert draft["read_method"] == "Grok, checked against this document"
+    assert draft["candidate"]["amount_paise"] == 12345678
+    assert upload()["replayed"] and len(calls) == 1
+    assert calls[0]["messages"][1]["content"] == text
+    assert client.get("/api/v1/ledger").json()["total_confirmed_stock_paise"] == before
+
+    monkeypatch.delenv("XAI_API_KEY")
+    data["idempotency_key"] = "separate-upload"
+    offline = upload()
+    assert offline["read_method"] == "Document text · Grok did not run"
+    assert offline["candidate"]["amount_paise"] is None and len(calls) == 1
+
+@pytest.mark.parametrize(("total_lines", "expected"), [
+    ("Amount payable: INR 1,23,456.78", 12345678),
+    ("Amount payable: INR 18.00\nGrand total: INR 19.00", None),
+    ("Amount payable: 3 | INR 6.00 | INR 18.00", None),
+    ("Subtotal: INR 18.00", None),
+])
+def test_unfamiliar_printed_total_is_only_a_draft(client, total_lines, expected):
+    raw = ("Supplier: Elm Paper\nItem: Paper rolls\nDate: 2026-12-11\n" + total_lines).encode()
+    before = client.get("/api/v1/ledger").json()
+    response = client.post("/api/v1/evidence/upload", files={"file": ("paper.txt", raw, "text/plain")},
+                           data={"idempotency_key": "judge-bill", "payload_hash": hashlib.sha256(raw).hexdigest()})
+    assert response.status_code == 200
+    draft = response.json()
+    assert draft["candidate"]["amount_paise"] == expected
+    if expected is None:
+        assert "amount_paise" in draft["missing_fields"] and draft["clarifying_question"]
+    after = client.get("/api/v1/ledger").json()
+    assert after["entries"] == before["entries"]
+    assert after["total_confirmed_stock_paise"] == before["total_confirmed_stock_paise"]

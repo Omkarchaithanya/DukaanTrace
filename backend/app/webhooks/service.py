@@ -20,8 +20,12 @@ def ingest_settlement_webhook(
     validate_paise(payload.amount_paise, allow_zero=False)
     currency = validate_currency(payload.currency)
 
+    if payload.merchant_id is not None and payload.merchant_id != merchant_id:
+        raise ValueError("Merchant differs from the active shop")
+
     canonical_body = json.dumps(
         {
+            **({"merchant_id": merchant_id} if payload.merchant_id is not None else {}),
             "utr": payload.utr.strip(),
             "amount_paise": payload.amount_paise,
             "currency": currency,

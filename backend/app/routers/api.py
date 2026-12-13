@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import hashlib
 import hmac
 import secrets
@@ -109,10 +110,11 @@ def health():
         "demo_mode": settings.demo_mode,
         "policy_version": POLICY_VERSION,
         "external_providers_configured": {
+            "xai": bool(os.getenv("XAI_API_KEY")),
             "gemini": settings.gemini_api_key_configured,
             "sarvam": settings.sarvam_api_key_configured,
         },
-        "live_integrations_enabled": False,
+        "live_integrations_enabled": bool(os.getenv("XAI_API_KEY")) and os.getenv("BAHI_LLM", "live").lower() != "off",
     }
 
 
@@ -278,7 +280,7 @@ def verify_ledger_chain(
 
 
 @router.post("/evidence/upload", response_model=CandidateReviewResponse)
-async def upload_evidence(
+def upload_evidence(
     file: Annotated[UploadFile, File()],
     idempotency_key: Annotated[str, Form(min_length=4, max_length=128)],
     payload_hash: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
@@ -291,7 +293,7 @@ async def upload_evidence(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
 
-    raw_bytes = await file.read(settings.max_upload_bytes + 1)
+    raw_bytes = file.file.read(settings.max_upload_bytes + 1)
     try:
         q_res = scan_untrusted_upload(file.filename or "", raw_bytes, image_transcript)
     except ValueError as exc:
@@ -358,6 +360,12 @@ async def upload_evidence(
               "jpeg": "Local English image OCR", "json": "Structured document", "txt": "Document text"}[suffix]
     if ext_out.adapter_label.startswith("DEMO_") and suffix in ("png", "jpg", "jpeg"):
         method, read_text = "Preset demo sample", ""
+    elif ext_out.adapter_label == "GROUNDED_GROK":
+        method = "Grok, checked against this document"
+    elif ext_out.adapter_label == "GROK_UNAVAILABLE":
+        method += " · Grok did not run"
+    elif ext_out.adapter_label == "GROK_NO_GROUNDED_QUOTES":
+        method += " · Grok returned no usable quotes"
     conn.execute("INSERT INTO evidence_readings VALUES (?, ?, ?)", (evidence_id, method, read_text[:32000]))
     review_state = "abstained" if ext_out.missing_fields else "pending"
     candidate_id = f"cand_{uuid.uuid4().hex[:12]}"

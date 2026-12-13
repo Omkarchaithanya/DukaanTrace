@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+os.environ["BAHI_LLM"] = "off"
+
 import hashlib
 import io
 import json

@@ -127,7 +127,7 @@ export function DossierActions({
           onClick={() => run('queue')}
         >
           <Send size={15} />
-          Queue in Mock PIBPL Sandbox
+          Send evidence pack to broker desk (sandbox)
         </button>
         {(['pdf', 'json'] as const).map((kind) => (
           <button

@@ -1,5 +1,13 @@
 # DukaanTrace project status · 13 December 2026
 
+## Stage 1 submission check
+
+The current submission leads with an unfamiliar printed invoice. Diwali and smudged fixtures carry a sample label before upload. The policy screen opens with the amount and one citation; detailed proof is expandable. Backend regression checks returned 48 passes with one test-client warning. The four added upload cases cover an unambiguous GST amount, conflicting totals, a table row and a missing total. All four preserve confirmed stock before review.
+
+## Bill-reader integration
+
+Optional xAI quote extraction is wired for unfamiliar uploads. Only a successful grounded response earns the Grok read label. Verification against the live provider is deferred until a key and an authorized bill are available. No live xAI request was made. The offline suite passed 44 tests with one Starlette deprecation warning. All 20 evaluations and the production build passed. The no-key browser rehearsal read ₹920.83 from a newly generated PNG, asked for its date, and recorded one entry after confirmation. All five workspaces passed at six widths. Earlier offline-only descriptions are historical. [Current Stage 1 submission](STAGE1_SUBMISSION.md)
+
 ## Judge-facing redesign
 
 The closing-time dashboard now uses locally bundled, generated kirana artwork. A merchant can review a bill directly. A judge can select **Start judge walkthrough** to move through five live workspaces with a prompt for each act. Advancing the guide changes the view only. Intake displays a scan indicator during reading, and replay changes its scene palette with the selected incident. The interface respects the system reduced-motion setting.

@@ -81,13 +81,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   sendSettlementWebhook: async (payload: {
+    merchant_id: string;
     utr: string;
     amount_paise: number;
     currency: string;
     status: 'SETTLED' | 'PENDING';
     idempotency_key: string;
   }) => {
-    const canonical = JSON.stringify({ amount_paise: payload.amount_paise, currency: payload.currency, status: payload.status, utr: payload.utr.trim() }).replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+    const canonical = JSON.stringify({ amount_paise: payload.amount_paise, currency: payload.currency, merchant_id: payload.merchant_id, status: payload.status, utr: payload.utr.trim() }).replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
     const payload_hash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
     return apiJson<{

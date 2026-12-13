@@ -116,11 +116,12 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
     setBusy(true);
     try {
       const res = await api.sendSettlementWebhook({
+        merchant_id: ledger.merchant_id,
         utr: 'UTR20261212DIWALI04',
         amount_paise: 40_000_000,
         currency: 'INR',
         status: 'SETTLED',
-        idempotency_key: 'idem-diwali-demo-04',
+        idempotency_key: 'idem-diwali-callback-v2',
       });
       setWebhookStatus(
         res.replayed
@@ -200,7 +201,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
         ? 'completed'
         : 'waiting',
       detail: activeCandidate
-        ? `Extracted ${Object.keys(activeCandidate.confidence_map).length} candidate fields via offline demo adapter.`
+        ? `Reading method: ${activeCandidate.read_method ?? "Transcript draft"}. Review before confirming.`
         : 'Awaiting quarantined document text/image.',
     },
     {
@@ -284,7 +285,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
             <span className="mt-2 text-xs font-semibold text-[#10233F]">
               {uploading ? 'Reading the bill locally…' : 'Drop GST Bill / Photo / PDF or Click'}
             </span>
-            <span className="mt-0.5 text-[10px] text-[#64748B]">English image OCR · PDF text · 5 MB maximum</span>
+            <span className="mt-0.5 text-[10px] text-[#64748B]">English image OCR · PDF text · 5 MB maximum. When configured, Grok receives masked bill text to suggest exact quotes.</span>
             <input
               type="file"
               className="sr-only"
@@ -306,14 +307,14 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
           )}
 
           <div className="space-y-1.5 pt-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Demo Fixtures</div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Labelled samples · prepared fields, not OCR or a Grok read</div>
             <button
               type="button"
               disabled={busy}
               onClick={() => void triggerDemoFixture('diwali')}
               className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[#DCE8F2] bg-[#F4F8FC] px-3 text-xs font-semibold text-[#002970] hover:bg-[#E8F7FF]"
             >
-              <span>Diwali ₹4L GST Bill</span>
+              <span>Diwali ₹4L GST Bill · Labelled sample, not OCR</span>
               <span className="text-[#007BC4]">Run →</span>
             </button>
             <button
@@ -322,7 +323,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
               onClick={() => void triggerDemoFixture('smudged')}
               className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[#D97706]/30 bg-[#FFFBEB] px-3 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7]"
             >
-              <span>Smudged Bill (Abstain)</span>
+              <span>Smudged Bill (Abstain) · Labelled sample, not OCR</span>
               <span>Test →</span>
             </button>
             <button
@@ -380,9 +381,10 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
                     </div>
 
                     {c.read_method && <details open className="rounded-lg bg-white p-3">
-                      <summary className="cursor-pointer font-semibold">What DukaanTrace read · {c.read_method}</summary>
+                      <summary className="cursor-pointer font-semibold">What DukaanTrace read · {c.read_method === 'Preset demo sample' ? 'Labelled sample, not OCR' : 'Read from this file · ' + c.read_method}</summary>
+                      {c.read_method.includes('Grok did not run') && <p>Grok did not run. No model value was added.</p>}
                       {c.read_text ? <pre className="mt-2 max-h-44 overflow-y-auto whitespace-pre-wrap break-words">{c.read_text}</pre>
-                        : <p className="mt-2">{c.read_method === 'Preset demo sample' ? 'This sample uses prepared fields.' : 'No readable text. Enter the details below, or upload a clear PNG or JPEG of the bill.'}</p>}
+                        : <p className="mt-2">{c.read_method === 'Preset demo sample' ? 'Labelled sample, not OCR or a Grok read.' : 'No readable text. Enter the details below, or upload a clear PNG or JPEG of the bill.'}</p>}
                     </details>}
                     {c.clarifying_question && (
                       <div className="rounded-lg bg-white/80 p-2 text-[11px] text-[#92400E]">
@@ -551,7 +553,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess }: Props) {
               onClick={() => void handleWebhook(false)}
               className="inline-flex min-h-[40px] items-center rounded-xl border border-[#002970]/30 bg-[#F4F8FC] px-3 py-2 text-xs font-bold text-[#002970] hover:bg-[#E8F7FF]"
             >
-              Send Diwali Settlement ₹4L
+              Simulate ₹4L payment callback
             </button>
             <button
               type="button"

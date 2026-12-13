@@ -1,3 +1,5 @@
+> **Archived proposal. Superseded by [the DukaanTrace Stage 1 submission](../STAGE1_SUBMISSION.md). Historical aspirations below do not describe the shipped demo.**
+
 # Paytm Bahi-Sakshi: cryptographically attested shop evidence and formal policy proofs for merchant business insurance
 
 Build **Paytm Bahi-Sakshi** and enter Stage 1 under **Theme 4: Insurance — from afterthought to default**, selecting the single angle **Merchant business cover**. Bahi-Sakshi turns a shopkeeper's messy supplier invoices, shelf photos, spoken vernacular corrections, and authenticated Paytm settlement events into an append-only, cryptographically sealed shop register paired with a human-reviewed Z3 SMT policy-clause engine. That combination scores highest in our 18-angle strategic matrix (89 out of 100), targets the least crowded high-impact track, aligns directly with Vijay Shekhar Sharma's Q2 FY27 insurance-deepening mandate, and builds a defensible moat that standalone insurtechs and generic LLM wrappers cannot copy [1] [2] [3] [4].

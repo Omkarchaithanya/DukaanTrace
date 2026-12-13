@@ -7,6 +7,9 @@ They NEVER write to the confirmed ledger directly.
 from __future__ import annotations
 
 import json
+import os
+from backend.app.perception.grounding import merge_quotes
+from backend.app.perception.llm_reader import request_quotes
 import re
 from dataclasses import dataclass
 from typing import Protocol
@@ -31,7 +34,10 @@ class EvidenceExtractor(Protocol):
 
 
 class DemoVisionExtractor:
-    """Deterministic offline demo OCR adapter (no external API keys required)."""
+    """Draft extractor with a transport seam for network-free verification."""
+
+    def __init__(self, transport=None):
+        self.transport = transport
 
     def extract(self, safe_filename: str, extracted_text: str, content_digest: str) -> ExtractionOutput:
         redacted_text, pii_cats = redact_pii(extracted_text)
@@ -99,6 +105,17 @@ class DemoVisionExtractor:
             utr = "UTR20261212DIWALI04"
         else:
             fields = read_invoice(redacted_text)
+            label = "LOCAL_DOCUMENT_READER"
+            if os.getenv("BAHI_LLM", "live").lower() != "off" and not lower_name.endswith(".json"):
+                label = "GROK_UNAVAILABLE"
+                key = os.getenv("XAI_API_KEY")
+                if key and redacted_text.strip():
+                    quotes = request_quotes(redacted_text, key, self.transport)
+                    if quotes is not None:
+                        quotes = {name: value for name, value in quotes.items()
+                                  if isinstance(value, str) and value in extracted_text}
+                        fields, grounded = merge_quotes(fields, redacted_text, quotes)
+                        label = "GROUNDED_GROK" if grounded else "GROK_NO_GROUNDED_QUOTES"
             required = ("supplier_name", "item_summary", "invoice_date", "amount_paise")
             missing = [key for key in required if getattr(fields, key) is None]
             questions = {"amount_paise": "What is the final INR invoice total?",
@@ -106,7 +123,7 @@ class DemoVisionExtractor:
                          "supplier_name": "Which supplier issued this invoice?",
                          "item_summary": "What goods does this invoice describe?"}
             return ExtractionOutput(fields, {}, missing, questions[missing[0]] if missing else None,
-                                    pii_cats, "LOCAL_DOCUMENT_READER")
+                                    pii_cats, label)
 
         return ExtractionOutput(
             candidate=CandidateFields(

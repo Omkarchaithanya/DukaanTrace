@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import z3
 
 from backend.app.models.schemas import ClauseCitation, PolicyEvalRequest, PolicyEvalResponse
@@ -46,9 +47,9 @@ def evaluate_policy_z3(
     # Check out-of-scope / customer property / unsupported peril first (Invariant I8)
     if (
         req.asset_owner.strip().lower() != "merchant"
-        or "scooter" in question_lower
-        or "customer" in question_lower
-        or "car" in question_lower
+        or re.search(r"\b(scooter|vehicle)\b|\bcustomer(?:.s| owned)?\s+(?:car|property|goods)\b", question_lower)
+
+
         or peril_key in ("customer_vehicle", "third_party", "unknown")
     ):
         return PolicyEvalResponse(
@@ -79,7 +80,11 @@ def evaluate_policy_z3(
         )
 
     missing_facts: list[str] = []
-    if question_lower.strip():
+    # Free text can describe a supported flood scenario only when it agrees with the typed facts.
+    flood_stock = (peril_key == "monsoon_flood" and re.search(r"\bflood(?:ed|ing)?\b", question_lower)
+                   and re.search(r"\b(stock|inventory)\b", question_lower)
+                   and not re.search(r"\b(theft|fire|earthquake|stolen|outside)\b", question_lower))
+    if question_lower.strip() and not flood_stock:
         missing_facts.append("Translate the question into confirmed scenario fields before evaluation.")
     if peril_key not in COVERED_PERILS:
         missing_facts.append(f"Unsupported or unknown peril '{req.peril}' (supported demo perils: {', '.join(sorted(COVERED_PERILS))}).")

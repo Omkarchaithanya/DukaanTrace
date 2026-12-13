@@ -68,6 +68,9 @@ export function PolicyZ3View() {
       ? barPercent(result.hypothetical_payout_paise, result.loss_paise)
       : 0;
 
+  const primaryRule = {PARTIAL:"BSUS-R10", COVERED:"BSUS-R09", EXCLUDED:"BSUS-R06", ABSTAIN:"BSUS-R08"};
+  const citation = result?.citations.find(c => c.clause_id === primaryRule[result.verdict]) ?? result?.citations[0];
+
   const pipelineNodes = result
     ? [
         {
@@ -112,21 +115,7 @@ export function PolicyZ3View() {
     >
       {/* Scenario Configuration */}
       <section className="rounded-2xl border border-[#DCE8F2] bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold text-[#002970]">
-              Scenario facts
-            </h3>
-            <p className="text-xs text-[#64748B]">
-              Check policy clauses against typed facts using deterministic Z3 SMT constraints.
-            </p>
-          </div>
-          <span className="rounded-full border border-[#DCE8F2] bg-[#E8F7FF] px-3 py-1 text-[10px] font-bold text-[#007BC4]">
-            {result?.policy_version ?? 'Synthetic demo rules'}
-          </span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="block text-[11px] font-semibold text-[#64748B]">Hypothetical Peril</label>
             <select
@@ -141,18 +130,6 @@ export function PolicyZ3View() {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-[#64748B]">Stock Location</label>
-            <select
-              aria-label="Stock location" value={locationType}
-              onChange={(e) => setLocationType(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 text-xs font-medium"
-            >
-              <option value="insured_premises">Inside Insured Shop / Godown</option>
-              <option value="open_footpath">Open Footpath / Roadside</option>
-              <option value="unknown">Unknown / Unverified</option>
-            </select>
-          </div>
-          <div>
             <label className="block text-[11px] font-semibold text-[#64748B]">Hypothetical Loss (₹)</label>
             <input
               type="number"
@@ -164,6 +141,31 @@ export function PolicyZ3View() {
           </div>
         </div>
 
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void runEval()}
+            className="bahi-gradient-primary inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm"
+          >
+            <Calculator className="h-3.5 w-3.5" />
+            {loading ? 'Solving…' : 'Run Z3 Proof'}
+          </button>
+
+        </div>
+        <details className="mt-3"><summary className="cursor-pointer text-sm">Location and policy questions</summary>
+          <div>
+            <label className="block text-[11px] font-semibold text-[#64748B]">Stock Location</label>
+            <select
+              aria-label="Stock location" value={locationType}
+              onChange={(e) => setLocationType(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 text-xs font-medium"
+            >
+              <option value="insured_premises">Inside Insured Shop / Godown</option>
+              <option value="open_footpath">Open Footpath / Roadside</option>
+              <option value="unknown">Unknown / Unverified</option>
+            </select>
+          </div>
         <div className="mt-3">
           <label className="block text-[11px] font-semibold text-[#64748B]">
             Ask a Policy Question (Tests Provable Abstention)
@@ -177,16 +179,6 @@ export function PolicyZ3View() {
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void runEval()}
-            className="bahi-gradient-primary inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm"
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            {loading ? 'Solving…' : 'Run Z3 Proof'}
-          </button>
           <button
             type="button"
             disabled={loading}
@@ -200,7 +192,7 @@ export function PolicyZ3View() {
             <HelpCircle className="h-3.5 w-3.5 text-[#007BC4]" />
             Test Out-of-Scope Abstain
           </button>
-        </div>
+        </details>
       </section>
 
       {/* Honest Solver Error State */}
@@ -245,6 +237,10 @@ export function PolicyZ3View() {
       {result && !error && (
         <div className="space-y-4">
           <section className="rounded-2xl border border-[#DCE8F2] bg-white p-5 shadow-sm space-y-3">
+            <p>Stock: {result.stock_formatted} · Demo cover: {result.sum_insured_formatted} · Hypothetical amount: {result.hypothetical_payout_formatted ?? result.verdict}</p>
+            <p>{result.missing_facts.join(" ")}</p>
+            {citation && <p>{citation.clause_id} · p.{citation.page} · {citation.section}</p>}
+            <details><summary className="cursor-pointer font-semibold">Show proof</summary>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono-tabular text-xs font-bold ${
@@ -264,6 +260,7 @@ export function PolicyZ3View() {
                 {result.z3_proven?'SMT model verified':'Deterministic rule check'} • {result.policy_version}
               </span>
             </div>
+
 
             <div className="proof-flow grid grid-cols-1 gap-2 sm:grid-cols-5">
               {pipelineNodes.map((node, i) => { const Icon=[ClipboardList,Layers,Workflow,ShieldCheck,MessageCircle][i]; return (
@@ -337,6 +334,7 @@ export function PolicyZ3View() {
                 </div>
               ))}
             </div>
+            </details>
           </section>
         </div>
       )}

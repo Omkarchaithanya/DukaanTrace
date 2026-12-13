@@ -73,6 +73,7 @@ export function BahiHome({
     (head, entry) => !head || entry.seq_no > head.seq_no ? entry : head, undefined);
   return (
     <div className="home-grid">
+      <p className="text-xs"><strong>Real:</strong> Bill text, merchant correction, ledger, tamper check and Z3 arithmetic. <strong>Sandbox:</strong> Shop, cover, Soundbox, settlement, wording and broker queue.</p>
       <section className="shop-hero trace-hero monsoon-scene">
         <div className="hero-copy">
           <p className="story-shop">{merchant.display_name.replace(/\s*\(Demo\)$/, '')} · Demo shop</p>

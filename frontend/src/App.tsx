@@ -142,7 +142,7 @@ export function App() {
         <header className="topbar no-print">
           <div className="breadcrumb"><PanelLeft size={17}/><span>Workspace</span><ChevronRight size={14}/><b>{activeNav.label}</b></div>
           <div className="mobile-brand"><BahiLogo variant="compact"/></div>
-          <div className="top-actions"><span className="demo-tag">Demo · Not an insurance decision</span>
+          <div className="top-actions"><span className="demo-tag">DEMO — NOT AN INSURANCE DECISION</span>
             <button className="btn secondary" onClick={()=>setJudgeDrawerOpen(true)}><SlidersHorizontal size={16}/>Judge Controls</button>
           </div>
         </header>
