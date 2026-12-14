@@ -8,6 +8,18 @@ import type {
   PolicyEvalResponse,
 } from './types';
 
+async function sha256Hex(data: BufferSource): Promise<string> {
+  // `crypto.subtle` only exists in a secure context. A phone opening the demo over a
+  // plain-HTTP LAN address would otherwise fail with an opaque TypeError.
+  if (!globalThis.crypto?.subtle) {
+    throw new Error(
+      'Browser SHA-256 is unavailable on this address because it is not a secure context. Open the demo at http://localhost or over HTTPS, then retry.'
+    );
+  }
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
@@ -31,8 +43,7 @@ export const api = {
   getLedger: () => apiJson<LedgerResponse>('/api/v1/ledger'),
   verifyChain: () => apiJson<ChainVerifyResponse>('/api/v1/ledger/verify'),
   uploadEvidence: async (file: File, imageTranscript = '') => {
-    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-    const digest = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const digest = await sha256Hex(await file.arrayBuffer());
     const fd = new FormData();
     fd.append('file', file);
     if (imageTranscript) fd.append('image_transcript', imageTranscript);
@@ -89,8 +100,7 @@ export const api = {
     idempotency_key: string;
   }) => {
     const canonical = JSON.stringify({ amount_paise: payload.amount_paise, currency: payload.currency, merchant_id: payload.merchant_id, status: payload.status, utr: payload.utr.trim() }).replace(/[\u007f-\uffff]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
-    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-    const payload_hash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+    const payload_hash = await sha256Hex(new TextEncoder().encode(canonical));
     return apiJson<{
       event_id: string;
       utr: string;

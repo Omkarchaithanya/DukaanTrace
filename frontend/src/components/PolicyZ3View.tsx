@@ -14,10 +14,19 @@ import { parseRupees, barPercent } from '../money';
 import { api } from '../api';
 import type { PolicyEvalResponse } from '../types';
 
+/** Accept Indian digit grouping ("3,00,000") and stray spaces, then reuse the shared
+ *  paise parser so the loss amount is never rounded through floating point. */
+function parseLossInput(raw: string): number | null {
+  const cleaned = raw.replace(/[\s,]/g, '');
+  if (cleaned === '') return null;
+  return parseRupees(cleaned);
+}
+
 export function PolicyZ3View() {
   const [peril, setPeril] = useState('monsoon_flood');
   const [locationType, setLocationType] = useState('insured_premises');
   const [lossRupees, setLossRupees] = useState('300000');
+  const [lossError, setLossError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<PolicyEvalResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,17 +41,25 @@ export function PolicyZ3View() {
     loss_paise?: number | null;
     question?: string;
   }) {
+    let lossVal: number | null;
+    if (overrides?.loss_paise !== undefined) {
+      lossVal = overrides.loss_paise;
+    } else {
+      // Validate the typed amount before contacting the solver, so a malformed
+      // entry is reported against the field instead of looking like a Z3 failure.
+      try {
+        lossVal = parseLossInput(lossRupees);
+        setLossError(null);
+      } catch (e) {
+        setLossError(e instanceof Error ? e.message : 'Enter rupees with up to two decimal places.');
+        return;
+      }
+    }
     setLoading(true);
     setError(null);setResult(null);
     try {
       const p = overrides?.peril ?? peril;
       const loc = overrides?.location_type !== undefined ? overrides.location_type : locationType;
-      const lossVal =
-        overrides?.loss_paise !== undefined
-          ? overrides.loss_paise
-          : lossRupees.trim() === ''
-          ? null
-          : parseRupees(lossRupees);
       const q = overrides?.question ?? question;
       const res = await api.evaluatePolicy({
         peril: p,
@@ -132,12 +149,21 @@ export function PolicyZ3View() {
           <div>
             <label className="block text-[11px] font-semibold text-[#64748B]">Hypothetical Loss (₹)</label>
             <input
-              type="number"
-              min={0}
-              aria-label="Hypothetical loss in rupees" step="0.01" value={lossRupees}
-              onChange={(e) => setLossRupees(e.target.value)}
+              type="text"
+              inputMode="decimal"
+              placeholder="e.g. 3,00,000"
+              aria-label="Hypothetical loss in rupees"
+              aria-invalid={lossError ? true : undefined}
+              aria-describedby={lossError ? 'policy-loss-error' : undefined}
+              value={lossRupees}
+              onChange={(e) => { setLossRupees(e.target.value); setLossError(null); }}
               className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 font-mono-tabular text-xs font-bold"
             />
+            {lossError && (
+              <p id="policy-loss-error" role="alert" className="mt-1 text-[11px] font-semibold text-[#DC2626]">
+                {lossError}
+              </p>
+            )}
           </div>
         </div>
 

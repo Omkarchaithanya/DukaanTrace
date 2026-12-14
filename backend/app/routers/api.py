@@ -858,7 +858,6 @@ def export_counterfoil_pdf(
     target = next((e for e in entries if e.entry_id == entry_id), None)
     if target is None:
         raise HTTPException(status_code=404, detail="Counterfoil not found")
-    chain = verify_chain(conn, merchant_id)
     origin = settings.verification_origin or str(request.base_url).rstrip("/")
     verify_url = origin + f"/counterfoil/{quote(entry_id)}/verify"
     scope = public_scope(request.cookies.get(COOKIE))

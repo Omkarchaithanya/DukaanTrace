@@ -158,7 +158,7 @@ export function App() {
             <p>{{home:'Your stock, demo cover and evidence in one place.',intake:'Compare the source with the fields below. Only your confirmation changes the ledger.',counterfoil:'Inspect a merchant-confirmed record and trace its evidence.',policy:'Test a hypothetical loss against the synthetic policy rules.',replay:'Rehearse a shop incident with your own ledger and policy facts.'}[tab]}</p></div>
             {merchant && <span className="profile-pill"><Store size={16}/>{merchant.display_name.split(' Kirana')[0]}<Globe2 size={14}/> {merchant.locale}</span>}
           </div>}
-          {ledger?.verification_scope && <div className="sandbox-banner no-print"><span>Isolated demo workspace</span><button className="text-action" onClick={async()=>{try{await api.leaveDemo();await refresh();setToast(null)}catch(e){showError(String(e))}}}>Return to merchant ledger</button></div>}
+          {ledger?.verification_scope && <div className="sandbox-banner no-print"><span>Isolated demo workspace</span><button className="text-action" onClick={async()=>{try{await api.leaveDemo();await refresh();setToast(null)}catch(e){showError(e instanceof Error ? e.message : 'Return to merchant ledger failed')}}}>Return to merchant ledger</button></div>}
           {toast && (
             <div
               role="status"

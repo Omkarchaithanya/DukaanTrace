@@ -78,6 +78,70 @@ def test_reversal_preserves_original_and_nets_stock(db_conn: sqlite3.Connection)
     assert rows["c"] == 3
 
 
+def test_correction_replaces_value_and_caps_returns(db_conn: sqlite3.Connection):
+    original = db_conn.execute(
+        "SELECT entry_hash, amount_paise FROM bahi_entries WHERE merchant_id = ? AND seq_no = 1",
+        (MERCHANT_ID,),
+    ).fetchone()
+    assert original["amount_paise"] == 60_000_000  # ₹6,00,000 stock baseline
+
+    correction = append_bahi_entry(
+        db_conn,
+        merchant_id=MERCHANT_ID,
+        entry_type="CORRECTION",
+        amount_paise=42_000_000,  # corrected stock value ₹4,20,000
+        currency="INR",
+        supplier_name="Kaveri Agro Wholesale (Demo)",
+        item_summary="Corrected festive stock count",
+        invoice_date="2026-12-12",
+        prior_entry_hash=original["entry_hash"],
+    )
+    # A correction replaces the declared value; it never adds to it.
+    assert compute_inventory_totals(db_conn, MERCHANT_ID) == {"stock": 42_000_000, "equipment": 25_000_000}
+
+    # The corrected entry holds no remaining value, so it cannot also be returned.
+    with pytest.raises(ValueError, match="remaining value of 0 paise"):
+        append_bahi_entry(
+            db_conn,
+            merchant_id=MERCHANT_ID,
+            entry_type="REVERSAL",
+            amount_paise=1_000,
+            currency="INR",
+            supplier_name="Kaveri Agro Wholesale (Demo)",
+            item_summary="Return against a superseded entry",
+            invoice_date="2026-12-13",
+            prior_entry_hash=original["entry_hash"],
+        )
+
+    reversal = append_bahi_entry(
+        db_conn,
+        merchant_id=MERCHANT_ID,
+        entry_type="REVERSAL",
+        amount_paise=2_000_000,  # ₹20,000 return against the corrected value
+        currency="INR",
+        supplier_name="Kaveri Agro Wholesale (Demo)",
+        item_summary="Returned damaged stock",
+        invoice_date="2026-12-13",
+        prior_entry_hash=correction.entry_hash,
+    )
+    assert compute_inventory_totals(db_conn, MERCHANT_ID) == {"stock": 40_000_000, "equipment": 25_000_000}
+
+    # Restating a return adjusts only the difference; it never restores the whole return.
+    restated = append_bahi_entry(
+        db_conn,
+        merchant_id=MERCHANT_ID,
+        entry_type="CORRECTION",
+        amount_paise=1_500_000,
+        currency="INR",
+        supplier_name="Kaveri Agro Wholesale (Demo)",
+        item_summary="Supplier confirmed only ₹15,000 was damaged",
+        invoice_date="2026-12-13",
+        prior_entry_hash=reversal.entry_hash,
+    )
+    assert restated.entry_type == "CORRECTION"
+    assert compute_inventory_totals(db_conn, MERCHANT_ID) == {"stock": 39_500_000, "equipment": 25_000_000}
+
+
 def test_chain_verification_and_tamper_detection(db_conn: sqlite3.Connection, tmp_path: Path):
     ok = verify_chain(db_conn, MERCHANT_ID)
     assert ok.valid is True

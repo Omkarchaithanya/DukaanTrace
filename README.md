@@ -103,8 +103,7 @@ Upload a clear printed English PNG or JPEG, or a PDF with selectable text, up to
 
 ```powershell
 .venv\Scripts\python.exe -m pytest backend/tests -q
-$env:PYTHONIOENCODING = 'utf-8'
-.venv\Scripts\python.exe -m evals.run_evals
+.venv\Scripts\python.exe evals/run_evals.py
 npm --prefix frontend run build
 ```
 

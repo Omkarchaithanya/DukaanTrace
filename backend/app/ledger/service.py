@@ -177,12 +177,10 @@ def append_bahi_entry(
             if entry_type == "REVERSAL":
                 if prior["entry_type"] not in ("ADD_STOCK", "ADD_ASSET", "CORRECTION"):
                     raise ValueError("A return must reference a positive inventory entry")
-                returns = conn.execute(
-                    """SELECT amount_paise FROM bahi_entries
-                       WHERE merchant_id = ? AND prior_entry_hash = ? AND entry_type = 'REVERSAL'""",
-                    (merchant_id, prior_entry_hash),
-                )
-                remaining = prior["amount_paise"] - sum(row["amount_paise"] for row in returns)
+                # Remaining value follows the same projection as inventory totals, so a
+                # CORRECTION that replaced an entry's value also caps how much of that
+                # entry can still be returned (never returning more than is on the books).
+                remaining = project_inventory(conn, merchant_id)[1].get(prior_entry_hash, 0)
                 if amount_paise > remaining:
                     raise ValueError(f"Return exceeds remaining value of {remaining} paise")
 
@@ -303,10 +301,17 @@ def list_bahi_entries(conn: sqlite3.Connection, merchant_id: str) -> list[BahiEn
     return [_row_to_entry_out(r) for r in rows]
 
 
-def compute_inventory_totals(conn: sqlite3.Connection, merchant_id: str) -> dict[str, int]:
-    """Project confirmed balances by original purchase class, including legacy v1 adjustments."""
+def project_inventory(conn: sqlite3.Connection, merchant_id: str) -> tuple[dict[str, int], dict[str, int]]:
+    """Project confirmed balances by purchase class plus each entry's remaining value.
+
+    A REVERSAL subtracts from the referenced entry's class and consumes that entry's
+    remaining value. A CORRECTION *replaces* the remaining declared value of the entry
+    it references, so correcting a ₹1,000 entry to ₹600 nets ₹600 — never ₹1,600.
+    Confirmed rows are never rewritten (Invariant I2); only this projection changes.
+    """
     totals = {"stock": 0, "equipment": 0}
-    classes = {}
+    remaining: dict[str, int] = {}
+    classes: dict[str, str] = {}
     rows = conn.execute(
         """SELECT entry_type, entry_hash, prior_entry_hash, amount_paise
            FROM bahi_entries WHERE merchant_id = ? ORDER BY seq_no""",
@@ -314,16 +319,40 @@ def compute_inventory_totals(conn: sqlite3.Connection, merchant_id: str) -> dict
     )
     for row in rows:
         kind = row["entry_type"]
+        amount = int(row["amount_paise"])
+        prior = row["prior_entry_hash"]
         if kind == "ADD_STOCK":
             item_class = "stock"
+            totals[item_class] += amount
+            remaining[row["entry_hash"]] = amount
         elif kind == "ADD_ASSET":
             item_class = "equipment"
+            totals[item_class] += amount
+            remaining[row["entry_hash"]] = amount
+        elif prior in classes:
+            item_class = classes[prior]
+            if kind == "REVERSAL":
+                totals[item_class] -= amount
+                remaining[prior] = max(0, remaining.get(prior, 0) - amount)
+                # Tracked so a later CORRECTION can restate a return instead of
+                # restoring the whole returned amount.
+                remaining[row["entry_hash"]] = amount
+            else:  # CORRECTION replaces the remaining value of its linked entry
+                totals[item_class] += amount - remaining.get(prior, 0)
+                remaining[prior] = 0
+                remaining[row["entry_hash"]] = amount
         else:
-            item_class = classes[row["prior_entry_hash"]]
+            # Legacy v1 rows whose origin predates this projection.
+            item_class = "equipment"
+            totals[item_class] += -amount if kind == "REVERSAL" else amount
+            remaining[row["entry_hash"]] = 0 if kind == "REVERSAL" else amount
         classes[row["entry_hash"]] = item_class
-        amount = row["amount_paise"]
-        totals[item_class] += -amount if kind == "REVERSAL" else amount
-    return totals
+    return totals, remaining
+
+
+def compute_inventory_totals(conn: sqlite3.Connection, merchant_id: str) -> dict[str, int]:
+    """Project confirmed balances by original purchase class, including legacy v1 adjustments."""
+    return project_inventory(conn, merchant_id)[0]
 
 
 def compute_net_stock_paise(conn: sqlite3.Connection, merchant_id: str) -> int:

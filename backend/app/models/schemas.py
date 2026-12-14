@@ -115,9 +115,8 @@ class ChainVerifyResponse(StrictSchema):
 
 
 class SettlementWebhookRequest(StrictSchema):
-    merchant_id: str | None = None
+    merchant_id: str | None = None  # Optional cross-check only; trusted server session scope wins
     payload_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    merchant_id: str | None = None  # Ignored in favor of trusted server session scope
     utr: str = Field(min_length=6, max_length=64)
     amount_paise: StrictInt = Field(gt=0)
     currency: str = "INR"

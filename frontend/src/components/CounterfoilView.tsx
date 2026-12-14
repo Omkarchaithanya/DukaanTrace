@@ -145,8 +145,18 @@ export function CounterfoilView({
     (result.valid ? onSuccess : onError)(result.reason);
   };
   async function copy(value: string, label: string) {
-    await navigator.clipboard.writeText(value);
-    onSuccess(label + ' copied.');
+    if (!navigator.clipboard?.writeText) {
+      onError(
+        'Clipboard access is unavailable on this address because it is not a secure context. Open the demo at http://localhost or over HTTPS, or select the hash and copy it manually.'
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      onSuccess(label + ' copied.');
+    } catch {
+      onError('Clipboard permission was denied. Select the hash and copy it manually.');
+    }
   }
   const hashes = [
     ['Entry hash', entry.entry_hash],

@@ -9,8 +9,13 @@ import hashlib
 import io
 import json
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from fastapi.testclient import TestClient
 
@@ -20,7 +25,6 @@ from backend.app.ledger.service import (
     append_bahi_entry,
     compute_inventory_totals,
     reset_and_seed_demo,
-    verify_chain,
 )
 from backend.app.main import create_app
 from backend.app.models.schemas import PolicyEvalRequest
@@ -224,10 +228,19 @@ def run_all_evals() -> dict:
     return report
 
 
+def _console_safe(text: str) -> str:
+    """Degrade gracefully on legacy code pages (e.g. Windows cp1252) instead of crashing."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        return text.encode(encoding, "replace").decode(encoding, "replace")
+    except LookupError:
+        return text.encode("ascii", "replace").decode("ascii")
+
+
 if __name__ == "__main__":
     rep = run_all_evals()
     for c in rep["cases"]:
         status = "PASS" if c["passed"] else f"FAIL ({c.get('error')})"
-        print(f"[{c['id']}] {c['group']} — {c['name']}: {status}")
+        print(_console_safe(f"[{c['id']}] {c['group']} — {c['name']}: {status}"))
     print(f"\nSummary: {rep['passed']}/{rep['total']} passed.")
     raise SystemExit(0 if rep["failed"] == 0 else 1)
