@@ -93,7 +93,7 @@ Optional xAI quote extraction is wired for unfamiliar uploads. Only a successful
 
 The closing-time dashboard now uses locally bundled, generated kirana artwork. A merchant can review a bill directly. A judge can select **Start judge walkthrough** to move through five live workspaces with a prompt for each act. Advancing the guide changes the view only. Intake displays a scan indicator during reading, and replay changes its scene palette with the selected incident. The interface respects the system reduced-motion setting.
 
-The production build and 28 backend tests passed (one test-client deprecation warning). Browser coverage includes all five walkthrough prompts, six viewport widths, a new bill outside the fixtures, verification, dossier and replay. [Desktop](screenshots/bahi.png) · [Phone](screenshots/mobile-ledger.png)
+The production build and 28 backend tests passed (one test-client deprecation warning). Browser coverage includes all five walkthrough prompts, six viewport widths, a new bill outside the fixtures, verification, dossier and replay.
 
 Skills used: frontend-design and motion-foundations. Skipped animejs-animation because the existing motion stack and CSS cover these interactions.
 
@@ -101,11 +101,11 @@ DukaanTrace replaces Parchi as the product name. The dashboard puts a flood scen
 
 The production frontend built successfully. Backend verification returned **28 passed, 1 warning** (Starlette test-client deprecation). Browser checks passed across all five workspaces at six widths, including intake, policy proof, dossier, QR and tamper flows. An unfamiliar PNG yielded ₹1,831.37, prompted for a missing date, retained its extracted text after reload and produced one linked entry after confirmation.
 
-[Dashboard screenshot](screenshots/bahi.png) · [Invoice review screenshot](screenshots/unfamiliar-bill-review.png) · [Judge pitch and remaining product gaps](JUDGE_PITCH.md)
+[Judge pitch and remaining product gaps](JUDGE_PITCH.md)
 
 ## Earlier slice reports
 
-The project owner approved Phase 0. Its deliverables are the [PID](prd.md), [architecture](architecture.md), [skills inventory](SKILLS_INVENTORY.md) and [four-slice plan](../implementation_plan.md).
+The project owner approved Phase 0. Its deliverables are the [PID](prd.md), [architecture](architecture.md), and [four-slice plan](../implementation_plan.md).
 
 | Area | Completed or available | Remaining acceptance work |
 |---|---|---|

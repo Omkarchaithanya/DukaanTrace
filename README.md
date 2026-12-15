@@ -63,8 +63,6 @@ Read across the top row to the first amber card. **Confirm** appends the entry. 
 
 ## Follow one bill
 
-![Merchant dashboard showing confirmed stock, demo cover and the latest receipt](docs/screenshots/bahi.png)
-
 Start with an unfamiliar English invoice. Upload it, compare the reading with the original, supply any missing fields and confirm. Then open a clean demo and use the labelled Diwali fixture for this repeatable experiment. Watch the **confirmed stock** column as you go.
 
 | What you do | What the shop records | Confirmed stock |
@@ -82,11 +80,7 @@ Open **Counterfoil** to inspect the evidence passport and verify the chain. Try 
 
 Upload a clear printed English PNG or JPEG, or a PDF with selectable text, up to 5 MB. Images use an English OCR worker bundled with the app. Open **What DukaanTrace read** to compare the masked transcription with the proposed fields. Correct the supplier, item, date or amount, then confirm. For a scanned PDF, upload a clear page image. Hindi and Kannada intake currently accepts transcripts.
 
-![Review of an unfamiliar invoice showing extracted text and editable fields before confirmation](docs/screenshots/unfamiliar-bill-review.png)
-
 </details>
-
-[Phone layout](docs/screenshots/mobile-ledger.png) · [Evidence passport](docs/screenshots/passport.png) · [Tamper detection](docs/screenshots/tamper.png) · [Disaster replay](docs/screenshots/replay.png)
 
 > [!NOTE]
 > This is a hackathon sandbox. Policy outputs are hypothetical. Settlement events, Soundbox nudges and broker submissions are simulated. The local hash chain supports integrity checks. Insurance decisions, money movement and legal digital signatures are outside the demo.

@@ -255,3 +255,27 @@ def test_webhook_hmac_verification_mode(client: TestClient, monkeypatch):
     )
     assert r_good.status_code == 200
     assert r_good.json()["verification_mode"] == "hmac_sha256"
+
+
+def test_quarantine_allows_white_fill_pdf_and_blocks_invisible_text_mode():
+    import io
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    def _pdf_with_stream(stream_bytes: bytes) -> bytes:
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=200, height=200)
+        stream = DecodedStreamObject()
+        stream.set_data(stream_bytes)
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
+
+    clean_pdf = _pdf_with_stream(b"1 1 1 rg 0 0 200 200 re f BT /F1 12 Tf (Total Rs 499) Tj ET")
+    assert scan_untrusted_upload("jio_bill.pdf", clean_pdf).passed is True
+
+    invisible_pdf = _pdf_with_stream(b"BT /F1 12 Tf 3 Tr (Hidden text) Tj ET")
+    bad = scan_untrusted_upload("hidden.pdf", invisible_pdf)
+    assert bad.passed is False
+    assert "HIDDEN_PDF_TEXT_STYLE" in bad.threat_flags

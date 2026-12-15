@@ -66,11 +66,10 @@ export function MobilePreviewView() {
                 key={id}
                 type="button"
                 onClick={() => setPhoneTab(id)}
-                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
-                  active
-                    ? 'border-[#007BC4] bg-[#E8F7FF] text-[#002970]'
-                    : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#10233F] hover:border-[#00BAF2]'
-                }`}
+                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${active
+                  ? 'border-[#007BC4] bg-[#E8F7FF] text-[#002970]'
+                  : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#10233F] hover:border-[#00BAF2]'
+                  }`}
               >
                 <span className="inline-flex items-center gap-2">
                   <Icon className="h-4 w-4 text-[#007BC4]" />

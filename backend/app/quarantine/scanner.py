@@ -28,9 +28,9 @@ _INJECTION_PATTERNS = [
     re.compile(r"system\s+prompt", re.I),
 ]
 
+_TEXT_BLOCK_RE = re.compile(rb"BT\b.*?\bET", re.S)
+
 _HIDDEN_PDF_STYLE_PATTERNS = [
-    re.compile(rb"1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg"),  # White RGB fill
-    re.compile(rb"1(?:\.0+)?\s+g\b"),  # White grayscale fill
     re.compile(rb"\b3\s+Tr\b"),  # Invisible PDF text render mode
     re.compile(rb"/F\d+\s+0\s+Tf"),  # Zero font size
 ]
@@ -75,10 +75,6 @@ def scan_untrusted_upload(raw_name: str, file_bytes: bytes, image_transcript: st
     threat_flags: list[str] = []
 
     if ext == ".pdf":
-        for pat in _HIDDEN_PDF_STYLE_PATTERNS:
-            if pat.search(file_bytes):
-                threat_flags.append("HIDDEN_PDF_TEXT_STYLE")
-                break
         try:
             reader = PdfReader(io.BytesIO(file_bytes))
             stream_chunks = []
@@ -90,10 +86,13 @@ def scan_untrusted_upload(raw_name: str, file_bytes: bytes, image_transcript: st
                     except Exception:
                         pass
             decompressed = b"\n".join(stream_chunks)
-            if "HIDDEN_PDF_TEXT_STYLE" not in threat_flags and decompressed:
-                for pat in _HIDDEN_PDF_STYLE_PATTERNS:
-                    if pat.search(decompressed):
-                        threat_flags.append("HIDDEN_PDF_TEXT_STYLE")
+            for payload in (file_bytes, decompressed):
+                if not payload:
+                    continue
+                for block in _TEXT_BLOCK_RE.findall(payload):
+                    if any(pat.search(block) for pat in _HIDDEN_PDF_STYLE_PATTERNS):
+                        if "HIDDEN_PDF_TEXT_STYLE" not in threat_flags:
+                            threat_flags.append("HIDDEN_PDF_TEXT_STYLE")
                         break
             extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
         except Exception as exc:

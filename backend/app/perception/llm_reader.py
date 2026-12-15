@@ -103,6 +103,7 @@ def request_vision_quotes_gemini(image_bytes: bytes, mime_type: str, api_key: st
         return None
 
 
+
 def request_quotes_sarvam(text, api_key, transport=None):
     return _post_openai_compatible(
         "https://api.sarvam.ai/v1/chat/completions",

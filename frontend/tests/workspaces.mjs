@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.BAHI_PLAYWRIGHT || 'playwright');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), 'bahi-browser-'));
-const images = join(root, 'docs', 'screenshots');
+const images = join(directory, 'screenshots');
 await mkdir(images, { recursive: true });
 const free = createServer();
 await new Promise((r) => free.listen(0, '127.0.0.1', r));
