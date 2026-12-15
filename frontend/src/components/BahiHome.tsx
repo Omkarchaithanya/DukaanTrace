@@ -1,26 +1,35 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
   AudioLines,
+  BookOpenCheck,
   CheckCheck,
+  FileCheck2,
   Layers,
   MessageCircle,
   Pause,
   Play,
+  ScanLine,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
   WalletCards,
 } from 'lucide-react';
-import type { LedgerResponse, MerchantProfile } from '../types';
+import type { ConsentPurpose, LedgerResponse, MerchantProfile } from '../types';
 import { barPercent } from '../money';
 import {
   SoundboxDeviceIllustration,
 } from './Illustrations';
+import { ConsentPanel } from './ConsentPanel';
+import { MerchantAnalytics } from './MerchantAnalytics';
 type Tab = 'home' | 'intake' | 'counterfoil' | 'policy' | 'replay';
 interface Props {
   merchant: MerchantProfile;
   ledger: LedgerResponse;
   onNavigate: (tab: Tab) => void;
-  onToggleConsent: () => void;
+  onToggleConsent: (purpose: ConsentPurpose, granted: boolean) => void;
+  consentBusy?: ConsentPurpose | null;
   onStartWalkthrough?: () => void;
 }
 
@@ -29,15 +38,20 @@ export function BahiHome({
   ledger,
   onNavigate,
   onToggleConsent,
+  consentBusy = null,
   onStartWalkthrough,
 }: Props) {
   const [playing, setPlaying] = useState(false);
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [audioSource, setAudioSource] = useState<'sarvam' | 'browser' | null>(null);
   const [audioError, setAudioError] = useState('');
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
   useEffect(
     () => () => {
       window.speechSynthesis?.cancel();
+      audioEl?.pause();
     },
-    [],
+    [audioEl],
   );
   const stock = ledger.total_confirmed_stock_paise;
   const cover = ledger.sum_insured_paise;
@@ -45,35 +59,71 @@ export function BahiHome({
   const nudge = gap
     ? 'Namaste! Your stock has crossed the demo cover limit. Review your Bahi on your phone.'
     : 'Namaste! Your daily Bahi closing check is ready. Review your bills on your phone.';
-  function speak() {
-    if (!window.speechSynthesis) {
-      setAudioError(
-        'Audio unavailable in this browser. The message is shown below.',
-      );
+  async function speak() {
+    if (playing) {
+      window.speechSynthesis?.cancel();
+      audioEl?.pause();
+      setPlaying(false);
       return;
     }
-    if (playing) {
-      window.speechSynthesis.cancel();
-      setPlaying(false);
+    if (loadingAudio) return;
+    setAudioError('');
+    setAudioSource(null);
+    setLoadingAudio(true);
+    try {
+      const res = await fetch('/api/v1/soundbox/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gap }),
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        setAudioEl(audio);
+        audio.onended = () => {
+          setPlaying(false);
+          URL.revokeObjectURL(url);
+        };
+        audio.onerror = () => {
+          setPlaying(false);
+          URL.revokeObjectURL(url);
+        };
+        await audio.play();
+        setAudioSource('sarvam');
+        setPlaying(true);
+        return;
+      }
+    } catch {
+      // Fall back to browser speechSynthesis when offline or key unset
+    } finally {
+      setLoadingAudio(false);
+    }
+
+    if (!window.speechSynthesis) {
+      setAudioError('Audio unavailable in this browser. The message is shown below.');
       return;
     }
     const message = new SpeechSynthesisUtterance(nudge);
     message.lang = 'en-IN';
-    message.onstart = () => setPlaying(true);
+    message.onstart = () => {
+      setAudioSource('browser');
+      setPlaying(true);
+    };
     message.onend = () => setPlaying(false);
     message.onerror = () => {
       setPlaying(false);
       setAudioError('Playback unavailable. The message is shown below.');
     };
-    setAudioError('');
     window.speechSynthesis.speak(message);
   }
   const pending = ledger.pending_candidates.length;
-  const latest = ledger.entries.reduce<LedgerResponse['entries'][number] | undefined>(
-    (head, entry) => !head || entry.seq_no > head.seq_no ? entry : head, undefined);
+  const ratioPct = cover > 0 ? Math.round((stock / cover) * 100) : 0;
+  const recentEntries = [...ledger.entries].sort((a, b) => b.seq_no - a.seq_no).slice(0, 4);
+  const latest = recentEntries[0];
   return (
     <div className="home-grid">
-      <p className="text-xs"><strong>Real:</strong> Bill text, merchant correction, ledger, tamper check and Z3 arithmetic. <strong>Sandbox:</strong> Shop, cover, Soundbox, settlement, wording and broker queue.</p>
+      <p className="text-xs"><strong>Real:</strong> Bill text, Gemini Vision &amp; OCR, merchant correction, ledger, tamper check and Z3 arithmetic. <strong>Sandbox:</strong> Shop, cover, Soundbox, settlement, wording and broker queue.</p>
       <section className="shop-hero trace-hero monsoon-scene">
         <div className="hero-copy">
           <p className="story-shop">{merchant.display_name.replace(/\s*\(Demo\)$/, '')} · Demo shop</p>
@@ -91,13 +141,125 @@ export function BahiHome({
           </div>
           <button
             className={`consent-chip ${merchant.consent_status === 'granted' ? 'positive' : ''}`}
-            title="Change merchant consent"
-            onClick={onToggleConsent}
+            title="Show per-purpose data-use permissions"
+            onClick={() =>
+              document.getElementById('consent-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
           >
-            <CheckCheck size={14} /> DPDP consent {merchant.consent_status}
+            <CheckCheck size={14} /> Intake consent {merchant.consent_status} ·{' '}
+            {merchant.consent_purposes.filter((state) => state.granted).length}/
+            {merchant.consent_purposes.length} purposes granted
           </button>
         </div>
         {onStartWalkthrough && <button className="scene-tour" onClick={onStartWalkthrough}><Play size={15}/> Start judge walkthrough</button>}
+      </section>
+
+      {/* 4-Card Merchant KPI Strip */}
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Merchant protection summary">
+        <div className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>Confirmed Bahi Stock</span>
+            <WalletCards className="h-4 w-4 text-[#007BC4]" />
+          </div>
+          <div className="tabular-inr mt-1.5 text-xl font-extrabold text-[#002970]">
+            {ledger.total_confirmed_stock_formatted}
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            {ledger.entries.length} sealed counterfoils
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>Demo Sum Insured</span>
+            <ShieldCheck className="h-4 w-4 text-[#059669]" />
+          </div>
+          <div className="tabular-inr mt-1.5 text-xl font-extrabold text-[#10233F]">
+            {ledger.sum_insured_formatted}
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            Ruleset {ledger.policy_version}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>Stock-to-Cover Ratio</span>
+            <Activity className={`h-4 w-4 ${gap ? 'text-[#D97706]' : 'text-[#059669]'}`} />
+          </div>
+          <div className={`tabular-inr mt-1.5 text-xl font-extrabold ${gap ? 'text-[#D97706]' : 'text-[#059669]'}`}>
+            {ratioPct}%
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            {gap ? `Exposure: ${ledger.exposure_formatted}` : 'Within demo cover'}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>Action &amp; Integrity</span>
+            {ledger.chain.valid ? (
+              <ShieldCheck className="h-4 w-4 text-[#059669]" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
+            )}
+          </div>
+          <div className={`mt-1.5 text-xl font-extrabold ${ledger.chain.valid ? 'text-[#059669]' : 'text-[#DC2626]'}`}>
+            {ledger.chain.valid ? 'Verified' : 'Tamper Alert'}
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            {pending > 0 ? `${pending} bill(s) awaiting review` : 'All bills confirmed'}
+          </div>
+        </div>
+      </section>
+
+      <MerchantAnalytics
+        ledger={ledger}
+        onSelectEntry={() => onNavigate('counterfoil')}
+        onNavigate={onNavigate}
+      />
+
+      {/* 5-Step Evidence Journey */}
+      <section className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs" aria-label="Evidence journey">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#002970]">Merchant Evidence Journey</h2>
+            <p className="text-[11px] text-[#64748B]">Click any stage to jump straight to that workspace</p>
+          </div>
+          <span className="rounded-full bg-[#E8F7FF] px-2.5 py-0.5 text-[10px] font-bold text-[#007BC4]">
+            END-TO-END TRACEABILITY
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            { step: '1', title: 'Capture Evidence', sub: `${pending} pending`, tab: 'intake' as Tab, icon: ScanLine, done: ledger.entries.length > 0 },
+            { step: '2', title: 'Merchant Confirm', sub: 'Human gate', tab: 'intake' as Tab, icon: Sparkles, done: pending === 0 },
+            { step: '3', title: 'Cryptographic Seal', sub: `${ledger.entries.length} sealed`, tab: 'counterfoil' as Tab, icon: FileCheck2, done: ledger.chain.valid },
+            { step: '4', title: 'Z3 Policy Check', sub: ledger.policy_version, tab: 'policy' as Tab, icon: BookOpenCheck, done: true },
+            { step: '5', title: 'Disaster & Dossier', sub: `${ledger.pibpl_queue.length} queued`, tab: 'replay' as Tab, icon: Play, done: ledger.pibpl_queue.length > 0 },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.step}
+                type="button"
+                onClick={() => onNavigate(item.tab)}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE8F2] bg-[#F8FBFE] p-3 text-left transition hover:border-[#007BC4] hover:bg-[#E8F7FF]"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${item.done ? 'bg-[#059669] text-white' : 'bg-[#002970] text-white'}`}>
+                    {item.step}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-[#10233F]">{item.title}</div>
+                    <div className="truncate text-[10px] text-[#64748B]">{item.sub}</div>
+                  </div>
+                </div>
+                <Icon className="h-4 w-4 shrink-0 text-[#007BC4]" />
+              </button>
+            );
+          })}
+        </div>
       </section>
       <div className="home-columns closing-desk">
         <aside className="trace-slip">
@@ -180,18 +342,53 @@ export function BahiHome({
           </button>
         </section>
       </div>
+      <section className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-xs" aria-label="Recent confirmed Bahi entries">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#002970]">Recent Confirmed Bahi Entries</h2>
+            <p className="text-[11px] text-[#64748B]">Append-only, hash-sealed merchant stock &amp; reversal records</p>
+          </div>
+          <button type="button" className="text-action" onClick={() => onNavigate('counterfoil')}>
+            View all in Counterfoil Vault <ArrowRight size={14} />
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {recentEntries.map((item) => (
+            <button
+              key={item.entry_id}
+              type="button"
+              onClick={() => onNavigate('counterfoil')}
+              className="rounded-xl border border-[#DCE8F2] bg-[#F8FBFE] p-3 text-left transition hover:border-[#007BC4] hover:bg-[#E8F7FF]"
+            >
+              <div className="flex items-center justify-between text-[10px] font-bold text-[#64748B]">
+                <span>#{item.seq_no} · {item.entry_type}</span>
+                <span>{item.invoice_date}</span>
+              </div>
+              <div className="mt-1 truncate text-xs font-bold text-[#10233F]">
+                {item.supplier_name}
+              </div>
+              <div className="mt-0.5 truncate text-[11px] text-[#64748B]">
+                {item.item_summary}
+              </div>
+              <div className="tabular-inr mt-1.5 text-sm font-extrabold text-[#002970]">
+                {item.amount_formatted}
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="sound-row">
         <SoundboxDeviceIllustration className="sound-device" />
         <AudioLines className={playing ? 'animate-eq-1' : ''} />
         <div>
           <b>
-            Soundbox closing nudge <small>Emulator</small>
+            Soundbox closing nudge <small>Emulator{audioSource === 'sarvam' ? ' · Sarvam AI' : audioSource === 'browser' ? ' · Browser fallback' : ''}</small>
           </b>
           <p>{audioError || nudge}</p>
         </div>
-        <button className="btn secondary" onClick={speak}>
+        <button className="btn secondary" disabled={loadingAudio} onClick={speak}>
           {playing ? <Pause size={14} /> : <Play size={14} />}{' '}
-          {playing ? 'Stop' : 'Play'}
+          {loadingAudio ? 'Loading...' : playing ? 'Stop' : 'Play'}
         </button>
         <button
           className="btn primary"
@@ -203,6 +400,11 @@ export function BahiHome({
           Launch 30s replay <ArrowRight size={14} />
         </button>
       </section>
+      <ConsentPanel
+        merchant={merchant}
+        onChange={onToggleConsent}
+        busyPurpose={consentBusy}
+      />
     </div>
   );
 }

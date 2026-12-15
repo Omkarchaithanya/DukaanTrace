@@ -82,6 +82,10 @@ def test_smudged_bill_abstains_and_does_not_mutate_ledger(client: TestClient):
     assert data["review_state"] == "abstained"
     assert "amount_paise" in data["missing_fields"]
     assert "Munimji Check" in data["clarifying_question"]
+    # The smudged total is reported as missing with provenance, never guessed.
+    amount_row = next(row for row in data["field_provenance"] if row["field"] == "amount_paise")
+    assert amount_row["source"] == "missing" and amount_row["value"] is None
+    assert data["model_assisted"] is False
     # Confirmed stock still ₹6,00,000
     ledger = client.get("/api/v1/ledger").json()
     assert ledger["total_confirmed_stock_paise"] == 60_000_000
@@ -139,11 +143,101 @@ def test_duplicate_upload_flags_duplicate_and_voice_drafts(client: TestClient):
     assert drafts[1]["candidate"]["amount_paise"] == 4_200_000
 
 
-def test_stale_approval_token_rejected_and_dossier_exports(client: TestClient):
-    ledger_before = client.get("/api/v1/ledger").json()
-    stale_token = ledger_before["approval_token"]
+def _preview(client: TestClient, **overrides):
+    body = {
+        "purpose": "export",
+        "peril": "monsoon_flood",
+        "loss_paise": 30_000_000,
+        "location_type": "insured_premises",
+        **overrides,
+    }
+    return client.post("/api/v1/dossier/preview", json=body)
 
-    # Add a new manual entry, changing stock & merkle root
+
+def _approve(client: TestClient, **overrides):
+    preview = _preview(client, **overrides)
+    assert preview.status_code == 200, preview.text
+    manifest_hash = preview.json()["manifest_hash"]
+    body = {
+        "purpose": "export",
+        "peril": "monsoon_flood",
+        "loss_paise": 30_000_000,
+        "location_type": "insured_premises",
+        "observed_manifest_hash": manifest_hash,
+        "confirm": True,
+        **overrides,
+    }
+    return client.post("/api/v1/dossier/approve", json=body)
+
+
+def test_approval_permit_lifecycle_rejects_token_only_and_stale_snapshots(client: TestClient):
+    # The public deterministic approval hash is gone from the ledger read model.
+    ledger = client.get("/api/v1/ledger").json()
+    assert "approval_token" not in ledger
+    assert "expected_approval_token" not in ledger
+
+    # A token-shaped request without a server permit is refused.
+    token_only = client.post(
+        "/api/v1/dossier/export",
+        json={"format": "json", "approval_token": "0" * 64},
+    )
+    assert token_only.status_code == 422
+
+    # Approval credentials never travel in a GET URL.
+    assert client.get("/api/v1/dossier/export.json").status_code == 404
+    assert client.get(
+        "/api/v1/dossier/export.json", params={"approval_token": "0" * 64}
+    ).status_code == 404
+
+    # A permit cannot be issued without matching the reviewed manifest hash.
+    preview = _preview(client)
+    assert preview.status_code == 200
+    reviewed_hash = preview.json()["manifest_hash"]
+    changed_review = client.post(
+        "/api/v1/dossier/approve",
+        json={
+            "purpose": "export",
+            "peril": "monsoon_flood",
+            "loss_paise": 30_000_000,
+            "location_type": "insured_premises",
+            "observed_manifest_hash": "f" * 64,
+            "confirm": True,
+        },
+    )
+    assert changed_review.status_code == 409
+    assert "SNAPSHOT_CHANGED" in changed_review.json()["detail"]
+
+    # A legitimate gesture over an untouched snapshot issues a permit.
+    approved = client.post(
+        "/api/v1/dossier/approve",
+        json={
+            "purpose": "export",
+            "peril": "monsoon_flood",
+            "loss_paise": 30_000_000,
+            "location_type": "insured_premises",
+            "observed_manifest_hash": reviewed_hash,
+            "confirm": True,
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    permit = approved.json()
+    assert permit["manifest_hash"] == reviewed_hash
+    assert permit["expires_at"] > permit["issued_at"]
+
+    exported = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit["permit_id"], "format": "json"}
+    )
+    assert exported.status_code == 200, exported.text
+    assert "DEMO" in exported.json()["banner"]
+    assert exported.json()["approval"]["manifest_hash"] == reviewed_hash
+
+    pdf = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit["permit_id"], "format": "pdf"}
+    )
+    assert pdf.status_code == 200
+    assert pdf.content.startswith(b"%PDF-")
+
+    # Any ledger movement invalidates the approved snapshot.
     client.post(
         "/api/v1/ledger/manual",
         json={
@@ -155,35 +249,130 @@ def test_stale_approval_token_rejected_and_dossier_exports(client: TestClient):
             "entry_type": "ADD_STOCK",
         },
     )
-    bad_submit = client.post(
-        "/api/v1/dossier/submit-pibpl",
-        json={"approval_token": stale_token, "peril": "monsoon_flood", "loss_paise": 30_000_000},
+    stale = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit["permit_id"], "format": "json"}
     )
-    assert bad_submit.status_code == 400
-    assert "stale" in bad_submit.json()["detail"].lower()
+    assert stale.status_code == 409
+    assert "PERMIT_STALE" in stale.json()["detail"]
 
-    fresh_token = client.get("/api/v1/ledger").json()["approval_token"]
-    ok_submit = client.post(
-        "/api/v1/dossier/submit-pibpl",
-        json={"approval_token": fresh_token, "peril": "monsoon_flood", "loss_paise": 30_000_000},
+    # Approving the changed snapshot works, and the new permit is usable.
+    refreshed = _approve(client)
+    assert refreshed.status_code == 200, refreshed.text
+    fresh_export = client.post(
+        "/api/v1/dossier/export",
+        json={"permit_id": refreshed.json()["permit_id"], "format": "json"},
     )
-    assert ok_submit.status_code == 200
-    assert ok_submit.json()["status"] == "QUEUED_IN_MOCK_PIBPL_SANDBOX"
+    assert fresh_export.status_code == 200
 
-    repeated = client.post("/api/v1/dossier/submit-pibpl",
-                           json={"approval_token": fresh_token, "peril": "monsoon_flood", "loss_paise": 30_000_000})
-    assert repeated.json()["dossier_id"] == ok_submit.json()["dossier_id"]
-    assert repeated.json()["replayed"] and not ok_submit.json()["replayed"]
+
+def test_queue_permit_is_cross_purpose_protected_replayed_once_and_session_bound(client: TestClient):
+    queue_permit = _approve(client, purpose="queue")
+    assert queue_permit.status_code == 200, queue_permit.text
+    permit_id = queue_permit.json()["permit_id"]
+
+    # A queue permit cannot be reused to export.
+    cross_purpose = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "json"}
+    )
+    assert cross_purpose.status_code == 403
+    assert "PERMIT_PURPOSE_MISMATCH" in cross_purpose.json()["detail"]
+
+    queued = client.post("/api/v1/dossier/submit-pibpl", json={"permit_id": permit_id})
+    assert queued.status_code == 200, queued.text
+    assert queued.json()["replayed"] is False
+    assert queued.json()["status"] == "QUEUED_IN_MOCK_PIBPL_SANDBOX"
+
+    replay = client.post("/api/v1/dossier/submit-pibpl", json={"permit_id": permit_id})
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert replay.json()["dossier_id"] == queued.json()["dossier_id"]
+
+    # Approving a second time for the same snapshot/merchant returns one queue row.
+    second = _approve(client, purpose="queue")
+    assert second.status_code == 200
+    requeued = client.post(
+        "/api/v1/dossier/submit-pibpl", json={"permit_id": second.json()["permit_id"]}
+    )
+    assert requeued.status_code == 200
     assert len(client.get("/api/v1/ledger").json()["pibpl_queue"]) == 1
 
-    pdf_res = client.get("/api/v1/dossier/export.pdf")
-    assert pdf_res.status_code == 200
-    assert pdf_res.content.startswith(b"%PDF-")
-    assert client.get("/api/v1/dossier/export.pdf").content == pdf_res.content
+    # Export permits cannot be submitted to the queue.
+    export_permit = _approve(client, purpose="export")
+    assert export_permit.status_code == 200
+    wrong_way = client.post(
+        "/api/v1/dossier/submit-pibpl", json={"permit_id": export_permit.json()["permit_id"]}
+    )
+    assert wrong_way.status_code == 403
+    assert "PERMIT_PURPOSE_MISMATCH" in wrong_way.json()["detail"]
 
-    json_res = client.get("/api/v1/dossier/export.json")
-    assert json_res.status_code == 200
-    assert "DEMO — NOT AN INSURANCE DECISION" in json_res.json()["banner"]
+    # A different browser session cannot redeem this session's permit.
+    other = TestClient(client.app)
+    other.get("/api/v1/ledger")
+    stolen = other.post(
+        "/api/v1/dossier/export",
+        json={"permit_id": export_permit.json()["permit_id"], "format": "json"},
+    )
+    assert stolen.status_code == 403
+    assert "PERMIT_SESSION_MISMATCH" in stolen.json()["detail"]
+
+
+def test_expired_and_consent_changed_permits_are_rejected(client: TestClient):
+    approved = _approve(client)
+    assert approved.status_code == 200, approved.text
+    permit_id = approved.json()["permit_id"]
+    db_path = config.settings.db_path
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM approvals WHERE merchant_id=? AND approval_id=?",
+            ("merch_lakshmi_001", permit_id),
+        ).fetchone()
+        expired_id = "apr_expired_0001"
+        conn.execute(
+            """INSERT INTO approvals (
+                   merchant_id, approval_id, purpose, consent_revision, policy_version,
+                   merkle_root, total_declared_stock_paise, manifest_hash, manifest_json,
+                   actor, session_binding, approved_at, expires_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                row["merchant_id"],
+                expired_id,
+                row["purpose"],
+                row["consent_revision"],
+                row["policy_version"],
+                row["merkle_root"],
+                row["total_declared_stock_paise"],
+                row["manifest_hash"],
+                row["manifest_json"],
+                row["actor"],
+                row["session_binding"],
+                "2020-01-01T00:00:00+00:00",
+                "2020-01-01T00:10:00+00:00",
+            ),
+        )
+        conn.commit()
+
+    expired = client.post(
+        "/api/v1/dossier/export", json={"permit_id": expired_id, "format": "json"}
+    )
+    assert expired.status_code == 403
+    assert "PERMIT_EXPIRED" in expired.json()["detail"]
+
+    # Revoking consent invalidates an already-issued permit.
+    client.post("/api/v1/merchant/consent", json={"consent_status": "revoked"})
+    revoked = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "json"}
+    )
+    assert revoked.status_code == 403
+    assert "CONSENT_REVOKED" in revoked.json()["detail"]
+
+    # Re-granting consent does not silently revive the old approval.
+    client.post("/api/v1/merchant/consent", json={"consent_status": "granted"})
+    regranted = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "json"}
+    )
+    assert regranted.status_code == 403
+    assert "PERMIT_CONSENT_CHANGED" in regranted.json()["detail"]
+
 
 
 def test_counterfoil_qr_verification_and_exports(client: TestClient):
@@ -248,20 +437,31 @@ def test_passport_source_dossier_and_consent_revision(client):
     for value in ["126.50", entry["supplier_name"],entry["entry_hash"],entry["merkle_root"],entry["created_at"]]:
         assert value in printed
     ledger = client.get("/api/v1/ledger").json()
-    params = {"approval_token":ledger["approval_token"], "consent_updated_at":ledger["consent_updated_at"],
-              "entry_ids":[entry["entry_id"]]}
-    assert client.get("/api/v1/dossier/export.json").status_code == 403
-    manifest = client.get("/api/v1/dossier/export.json", params=params).json()
-    assert [e["entry_id"] for e in manifest["entries"]] == params["entry_ids"]
+    assert "approval_token" not in ledger
+    scoped = _approve(client, entry_ids=[entry["entry_id"]])
+    assert scoped.status_code == 200, scoped.text
+    permit_id = scoped.json()["permit_id"]
+    manifest = client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "json"}
+    ).json()
+    assert [e["entry_id"] for e in manifest["entries"]] == [entry["entry_id"]]
     assert base64.b64decode(manifest["evidence"][entry["entry_id"]]["original_base64"]) == raw
-    bundle = PdfReader(io.BytesIO(client.get("/api/v1/dossier/export.pdf",params=params).content))
+    bundle = PdfReader(
+        io.BytesIO(
+            client.post(
+                "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "pdf"}
+            ).content
+        )
+    )
     assert any(raw in files for files in bundle.attachments.values())
-    assert client.get("/api/v1/dossier/export.json",params={**params,"entry_ids":["absent"]}).status_code == 409
+    assert _preview(client, entry_ids=["absent"]).status_code == 409
     client.post("/api/v1/merchant/consent",json={"consent_status":"revoked"})
     assert client.get(path+"/source").status_code == 403
     assert client.get(path+"/verify").json()["status"] == "CONSENT_REVOKED"
     client.post("/api/v1/merchant/consent",json={"consent_status":"granted"})
-    assert client.get("/api/v1/dossier/export.pdf",params=params).status_code == 403
+    assert client.post(
+        "/api/v1/dossier/export", json={"permit_id": permit_id, "format": "pdf"}
+    ).status_code == 403
 
 
 def test_cross_out_and_minimal_public_portal(client):
@@ -298,7 +498,19 @@ def test_unrecognized_invoice_needs_human_fields(client):
     receipt = res.json()
     assert receipt["review_state"] == "abstained"
     assert receipt["candidate"]["amount_paise"] is None
-    assert receipt["confidence_map"] == {}
+    # Every field is reported with a provenance row, even when nothing was found.
+    assert receipt["confidence_map"] == {
+        "amount_paise": 0.20,
+        "supplier_name": 0.20,
+        "item_summary": 0.20,
+        "invoice_date": 0.20,
+    }
+    assert [row["source"] for row in receipt["field_provenance"]] == ["missing"] * 4
+    assert all(row["quote"] is None for row in receipt["field_provenance"])
+    assert receipt["model_assisted"] is False
+    assert "Heuristic confidence labels" in receipt["confidence_rubric"]
+    # The clarification asks for the first missing field instead of guessing.
+    assert receipt["clarifying_question"]
 
 
 def test_upload_requires_key_and_digest(client: TestClient):
@@ -383,12 +595,30 @@ def test_consent_history_preserves_each_decision(client, tmp_path):
     import sqlite3
 
     for status in ("revoked", "granted"):
-        response = client.post("/api/v1/merchant/consent", json={"consent_status": status})
+        response = client.post(
+            "/api/v1/merchant/consent",
+            json={"consent_status": status, "purpose": "export"},
+        )
         assert response.status_code == 200
     conn = get_connection(tmp_path / "api_test.db")
     try:
-        records = conn.execute("SELECT revision,status FROM consent_records ORDER BY revision")
-        assert [tuple(row) for row in records] == [(1, "revoked"), (2, "granted")]
+        rows = [
+            {"revision": r["revision"], "purpose": r["purpose"], "status": r["status"]}
+            for r in conn.execute(
+                "SELECT revision, purpose, status FROM consent_records WHERE merchant_id=? ORDER BY revision",
+                ("merch_lakshmi_001",),
+            )
+        ]
+        # Revisions are contiguous across every purpose and never rewritten.
+        assert [r["revision"] for r in rows] == list(range(1, len(rows) + 1))
+        # Baseline onboarding covers all four purposes.
+        assert {r["purpose"] for r in rows} == {
+            "intake", "external_inference", "export", "queue",
+        }
+        # The two explicit decisions are both preserved, in order.
+        assert [r["status"] for r in rows if r["purpose"] == "export"] == [
+            "granted", "revoked", "granted",
+        ]
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             conn.execute("DELETE FROM consent_records")
     finally:
@@ -455,6 +685,11 @@ def test_eligible_upload_uses_text_and_persists_honest_method(client, monkeypatc
     monkeypatch.setenv("BAHI_LLM", "live")
     monkeypatch.setenv("XAI_API_KEY", "test-only")
     monkeypatch.setattr(api._extractor, "transport", httpx.MockTransport(respond))
+    grant = client.post(
+        "/api/v1/merchant/consent",
+        json={"consent_status": "granted", "purpose": "external_inference"},
+    )
+    assert grant.status_code == 200, grant.text
     before = client.get("/api/v1/ledger").json()["total_confirmed_stock_paise"]
     raw = text.encode()
     data = {"idempotency_key": "fresh-document", "payload_hash": hashlib.sha256(raw).hexdigest()}
@@ -470,7 +705,9 @@ def test_eligible_upload_uses_text_and_persists_honest_method(client, monkeypatc
     assert calls[0]["messages"][1]["content"] == text
     assert client.get("/api/v1/ledger").json()["total_confirmed_stock_paise"] == before
 
-    monkeypatch.delenv("XAI_API_KEY")
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
     data["idempotency_key"] = "separate-upload"
     offline = upload()
     assert offline["read_method"] == "Document text · Grok did not run"

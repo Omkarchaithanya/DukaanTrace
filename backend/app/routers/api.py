@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import os
-import hashlib
-import hmac
-import secrets
 import json
 import sqlite3
 import uuid
@@ -14,11 +11,19 @@ from contextlib import closing
 from urllib.parse import quote
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel, Field
 
 from backend.app.config import settings
 from backend.app.demo_workspace import COOKIE, open_demo, is_tamper_copy, parent_workspace, public_scope, public_path, workspace_access, workspace_path
+from backend.app.dossier.permits import (
+    PermitError,
+    SESSION_COOKIE,
+    build_manifest,
+    issue_permit,
+    queue_receipt_exists,
+    validate_permit,
+)
 from backend.app.dossier.provenance import provenance_for
 from backend.app.db import get_connection
 from backend.app.dossier.exporter import (
@@ -29,7 +34,6 @@ from backend.app.dossier.exporter import (
 )
 from backend.app.ledger.service import (
     append_bahi_entry,
-    compute_approval_token,
     compute_inventory_totals,
     compute_net_stock_paise,
     list_bahi_entries,
@@ -44,6 +48,9 @@ from backend.app.models.schemas import (
     ConfirmCandidateRequest,
     ConsentUpdateRequest,
     DossierApproveRequest,
+    DossierExportRequest,
+    DossierQueueRequest,
+    DossierSelectionRequest,
     ManualEntryRequest,
     MerchantProfile,
     PolicyEvalRequest,
@@ -51,8 +58,10 @@ from backend.app.models.schemas import (
     SettlementWebhookRequest,
 )
 from backend.app.money import format_inr
+from backend.app import consent as consent_service
 from backend.app.pii_redactor import redact_pii
 from backend.app.perception.adapters import DemoSpeechTranscriber, DemoVisionExtractor
+from backend.app.perception.external import ProviderGate
 from backend.app.policy_z3.engine import evaluate_policy_z3
 from backend.app.policy_z3.rules import POLICY_VERSION
 from backend.app.quarantine.scanner import scan_untrusted_upload
@@ -61,9 +70,21 @@ from backend.app.webhooks.service import ingest_settlement_webhook
 router = APIRouter(prefix="/api/v1")
 
 SESSION_MERCHANT_ID = "merch_lakshmi_001"
-_approval_secret = secrets.token_bytes(32)
 _extractor = DemoVisionExtractor()
 _transcriber = DemoSpeechTranscriber()
+
+
+def request_session_id(request: Request) -> str | None:
+    """The server-issued browser session that a dossier permit is bound to."""
+    value = request.cookies.get(SESSION_COOKIE, "")
+    return value if value else None
+
+
+def require_session_id(request: Request) -> str:
+    session_id = request_session_id(request)
+    if not session_id:
+        raise HTTPException(428, "Reload the demo page before approving a dossier.")
+    return session_id
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
@@ -98,8 +119,21 @@ def get_trusted_merchant_id(request: Request) -> str:
     return SESSION_MERCHANT_ID
 
 
+def provider_gate(conn: sqlite3.Connection, merchant_id: str) -> ProviderGate:
+    """Consent-gated third-party inference with a last-moment recheck."""
+
+    def granted() -> bool:
+        return consent_service.is_granted(conn, merchant_id, "external_inference")
+
+    return ProviderGate(
+        enabled=granted(),
+        recheck=granted,
+        max_chars=settings.external_inference_max_chars,
+    )
+
+
 class VoiceIntakeRequest(BaseModel):
-    transcript: str
+    transcript: str = Field(..., min_length=1, max_length=4000)
     locale: str = "hi-IN"
 
 
@@ -137,7 +171,30 @@ def get_merchant(
         consent_purpose=row["consent_purpose"],
         consent_version=row["consent_version"],
         consent_updated_at=row["consent_updated_at"],
+        consent_purposes=[
+            {
+                "purpose": state.purpose,
+                "label": consent_service.LABELS[state.purpose],
+                "granted": state.granted,
+                "revision": state.revision,
+                "updated_at": state.updated_at,
+            }
+            for state in consent_service.states(conn, merchant_id)
+        ],
     )
+
+
+@router.get("/merchant/consent/history")
+def get_consent_history(
+    conn: sqlite3.Connection = Depends(active_db),
+    merchant_id: str = Depends(get_trusted_merchant_id),
+):
+    return {
+        "merchant_id": merchant_id,
+        "notice_version": consent_service.NOTICE_VERSION,
+        "append_only": True,
+        "history": consent_service.history(conn, merchant_id),
+    }
 
 
 @router.post("/merchant/consent", response_model=MerchantProfile)
@@ -147,19 +204,17 @@ def update_consent(
     merchant_id: str = Depends(get_trusted_merchant_id),
 ):
     conn.execute("BEGIN IMMEDIATE")
-    now = utc_now_iso()
-    conn.execute(
-        """INSERT INTO consent_records
-           (merchant_id, revision, purpose, status, notice_version, occurred_at, actor)
-           SELECT m.merchant_id, COALESCE((SELECT MAX(revision) FROM consent_records
-             WHERE merchant_id=m.merchant_id), 0)+1, m.consent_purpose, ?, m.consent_version,
-             ?, 'merchant_tap' FROM merchants m WHERE m.merchant_id=?""",
-        (body.consent_status, now, merchant_id),
-    )
-    conn.execute(
-        "UPDATE merchants SET consent_status = ?, consent_updated_at = ? WHERE merchant_id = ?",
-        (body.consent_status, now, merchant_id),
-    )
+    try:
+        states = consent_service.set_status(
+            conn,
+            merchant_id,
+            status=body.consent_status,
+            purpose=body.purpose,
+            actor="merchant_tap",
+        )
+    except (KeyError, ValueError) as exc:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     record_audit(
         conn,
         merchant_id=merchant_id,
@@ -167,6 +222,7 @@ def update_consent(
         action="UPDATE_DPDP_CONSENT",
         entity_ref=merchant_id,
         outcome=body.consent_status,
+        metadata={"purpose": body.purpose, "revision": max(s.revision for s in states)},
     )
     conn.commit()
     return get_merchant(conn=conn, merchant_id=merchant_id)
@@ -205,13 +261,6 @@ def get_ledger(
         (merchant_id,),
     ).fetchall()
 
-    approval_token = compute_approval_token(
-        merchant_id=merchant_id,
-        policy_version=POLICY_VERSION,
-        merkle_root=chain.merkle_root,
-        total_declared_stock_paise=stock_paise,
-    )
-
     triggers = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='bahi_entries'").fetchall()
     definitions = [" ".join(row["sql"].upper().split()) for row in triggers]
     append_only = all(any(f"BEFORE {op} ON BAHI_ENTRIES" in sql and "RAISE(ABORT" in sql for sql in definitions)
@@ -226,6 +275,10 @@ def get_ledger(
         "ratio_percent": (stock_paise * 100 // merchant["sum_insured_paise"]) if merchant["sum_insured_paise"] else None,
         "consent_status": merchant["consent_status"],
         "consent_updated_at": merchant["consent_updated_at"],
+        "consent_purposes": {
+            state.purpose: state.granted
+            for state in consent_service.states(conn, merchant_id)
+        },
         "merchant_id": merchant_id,
         "total_confirmed_equipment_paise": totals["equipment"],
         "total_confirmed_equipment_formatted": format_inr(totals["equipment"]),
@@ -233,7 +286,6 @@ def get_ledger(
         "total_confirmed_stock_formatted": format_inr(stock_paise),
         "sum_insured_paise": int(merchant["sum_insured_paise"]),
         "sum_insured_formatted": format_inr(int(merchant["sum_insured_paise"])),
-        "approval_token": approval_token,
         "chain": chain.model_dump(),
         "entries": [e.model_dump() for e in entries],
         "pending_candidates": [
@@ -251,6 +303,8 @@ def get_ledger(
                 "missing_fields": json.loads(c["missing_fields_json"]),
                 "clarifying_question": c["clarifying_question"],
                 "duplicate_of_evidence_id": c["duplicate_of_evidence_id"],
+                "field_provenance": json.loads(c["field_provenance_json"] or "[]"),
+                "model_assisted": bool(c["model_assisted"]),
             }
             for c in candidates
         ],
@@ -316,44 +370,37 @@ def upload_evidence(
     if digest != payload_hash:
         raise HTTPException(422, "Upload payload hash differs from file bytes.")
     key = idempotency_key
-    conn.execute("BEGIN IMMEDIATE")
-    if conn.execute("SELECT consent_status FROM merchants WHERE merchant_id=?", (merchant_id,)).fetchone()[0] != "granted":
-        raise HTTPException(403, "Evidence consent was revoked.")
-    receipt = conn.execute("SELECT * FROM upload_receipts WHERE merchant_id=? AND idempotency_key=?", (merchant_id, key)).fetchone()
+
+    # Phase 1 — read-only checks. No write transaction is held while the
+    # idempotency lookup or any inference runs, so a slow provider call can
+    # never block another writer.
+    receipt = conn.execute(
+        "SELECT * FROM upload_receipts WHERE merchant_id=? AND idempotency_key=?",
+        (merchant_id, key),
+    ).fetchone()
     if receipt:
         if receipt["payload_hash"] != digest:
             raise HTTPException(409, "Upload key already used for different content.")
-        return {**json.loads(receipt["receipt_json"]), "replayed": True}
-    dup = conn.execute(
-        "SELECT evidence_id FROM evidence_assets WHERE merchant_id = ? AND content_digest = ?",
-        (merchant_id, digest),
-    ).fetchone()
+        cached = json.loads(receipt["receipt_json"])
+        row = conn.execute(
+            "SELECT review_state FROM extracted_candidates WHERE candidate_id=?",
+            (cached.get("candidate_id"),),
+        ).fetchone()
+        if row is not None:
+            cached["review_state"] = row["review_state"]
+        return {**cached, "replayed": True}
 
-    evidence_id = f"ev_{uuid.uuid4().hex[:12]}"
-    now = utc_now_iso()
-    conn.execute(
-        """
-        INSERT INTO evidence_assets (
-            evidence_id, merchant_id, safe_filename, media_type, byte_size,
-            content_digest, source_label, extraction_status, quarantine_status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            evidence_id,
-            merchant_id,
-            q_res.safe_filename,
-            file.content_type or "application/octet-stream",
-            len(raw_bytes),
-            digest,
-            "DEMO_UPLOAD",
-            "extracted",
-            "passed",
-            now,
-        ),
+    # Phase 2 — bounded extraction (and an optional provider call) with no write
+    # transaction open. The provider gate re-checks consent immediately before
+    # any transmission.
+    ext_out = _extractor.extract(
+        q_res.safe_filename,
+        q_res.extracted_text,
+        digest,
+        gate=provider_gate(conn, merchant_id),
+        raw_bytes=raw_bytes,
+        media_type=file.content_type,
     )
-
-    conn.execute("INSERT INTO source_documents VALUES (?, ?)", (evidence_id, raw_bytes))
-    ext_out = _extractor.extract(q_res.safe_filename, q_res.extracted_text, digest)
     read_text, _ = redact_pii(q_res.extracted_text)
     suffix = q_res.safe_filename.lower().rsplit(".", 1)[-1]
     method = {"pdf": "PDF text layer", "png": "Local English image OCR", "jpg": "Local English image OCR",
@@ -366,56 +413,129 @@ def upload_evidence(
         method += " · Grok did not run"
     elif ext_out.adapter_label == "GROK_NO_GROUNDED_QUOTES":
         method += " · Grok returned no usable quotes"
-    conn.execute("INSERT INTO evidence_readings VALUES (?, ?, ?)", (evidence_id, method, read_text[:32000]))
-    review_state = "abstained" if ext_out.missing_fields else "pending"
-    candidate_id = f"cand_{uuid.uuid4().hex[:12]}"
-    dup_id = dup["evidence_id"] if dup else None
-    question = ext_out.clarifying_question
-    if dup_id:
-        dup_note = f"Duplicate file detected (matches {dup_id}). Review carefully before confirming."
-        question = f"{dup_note} {question}" if question else dup_note
+    elif ext_out.adapter_label == "EXTERNAL_INFERENCE_NOT_APPROVED":
+        method += " · third-party inference not approved"
+    elif ext_out.adapter_label == "EXTERNAL_INFERENCE_CONSENT_BLOCKED":
+        method += " · third-party inference consent withdrawn"
 
-    conn.execute(
-        """
-        INSERT INTO extracted_candidates (
-            candidate_id, evidence_id, merchant_id, candidate_json, confidence_map_json,
-            missing_fields_json, clarifying_question, duplicate_of_evidence_id, review_state, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            candidate_id,
-            evidence_id,
-            merchant_id,
-            ext_out.candidate.model_dump_json(),
-            json.dumps(ext_out.confidence_map),
-            json.dumps(ext_out.missing_fields),
-            question,
-            dup_id,
-            review_state,
-            now,
-        ),
-    )
-    receipt = CandidateReviewResponse(
-        read_method=method, read_text=read_text[:32000],
-        candidate_id=candidate_id,
-        evidence_id=evidence_id,
-        safe_filename=q_res.safe_filename,
-        content_digest=digest,
-        quarantine_status="passed",
-        review_state=review_state,
-        candidate=ext_out.candidate,
-        confidence_map=ext_out.confidence_map,
-        missing_fields=ext_out.missing_fields,
-        clarifying_question=question,
-        duplicate_of_evidence_id=dup_id,
-        pii_redacted=ext_out.pii_redacted,
-    )
+    # Phase 3 — short write transaction. Consent and idempotency are re-checked
+    # here, immediately before the commit.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute(
+            "SELECT consent_status FROM merchants WHERE merchant_id=?", (merchant_id,)
+        ).fetchone()[0] != "granted":
+            raise HTTPException(403, "Evidence consent was revoked.")
+        receipt = conn.execute(
+            "SELECT * FROM upload_receipts WHERE merchant_id=? AND idempotency_key=?",
+            (merchant_id, key),
+        ).fetchone()
+        if receipt:
+            if receipt["payload_hash"] != digest:
+                raise HTTPException(409, "Upload key already used for different content.")
+            cached = json.loads(receipt["receipt_json"])
+            row = conn.execute(
+                "SELECT review_state FROM extracted_candidates WHERE candidate_id=?",
+                (cached.get("candidate_id"),),
+            ).fetchone()
+            if row is not None:
+                cached["review_state"] = row["review_state"]
+            conn.rollback()
+            return {**cached, "replayed": True}
 
+        # The duplicate check runs inside the write transaction so it sees the
+        # latest committed state, not a snapshot from before extraction.
+        dup = conn.execute(
+            "SELECT evidence_id FROM evidence_assets WHERE merchant_id = ? AND content_digest = ?",
+            (merchant_id, digest),
+        ).fetchone()
 
-    conn.execute("INSERT INTO upload_receipts VALUES (?, ?, ?, ?)", (merchant_id, key, digest, receipt.model_dump_json()))
-    record_audit(conn, merchant_id=merchant_id, actor_type="demo_extractor", action="EXTRACT_CANDIDATE",
-                 entity_ref=candidate_id, outcome=review_state)
-    conn.commit()
+        evidence_id = f"ev_{uuid.uuid4().hex[:12]}"
+        now = utc_now_iso()
+        conn.execute(
+            """
+            INSERT INTO evidence_assets (
+                evidence_id, merchant_id, safe_filename, media_type, byte_size,
+                content_digest, source_label, extraction_status, quarantine_status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                evidence_id,
+                merchant_id,
+                q_res.safe_filename,
+                file.content_type or "application/octet-stream",
+                len(raw_bytes),
+                digest,
+                "DEMO_UPLOAD",
+                "extracted",
+                "passed",
+                now,
+            ),
+        )
+
+        conn.execute("INSERT INTO source_documents VALUES (?, ?)", (evidence_id, raw_bytes))
+        conn.execute("INSERT INTO evidence_readings VALUES (?, ?, ?)", (evidence_id, method, read_text[:32000]))
+        review_state = "abstained" if ext_out.missing_fields else "pending"
+        candidate_id = f"cand_{uuid.uuid4().hex[:12]}"
+        dup_id = dup["evidence_id"] if dup else None
+        question = ext_out.clarifying_question
+        if dup_id:
+            dup_note = f"Duplicate file detected (matches {dup_id}). Review carefully before confirming."
+            question = f"{dup_note} {question}" if question else dup_note
+
+        conn.execute(
+            """
+            INSERT INTO extracted_candidates (
+                candidate_id, evidence_id, merchant_id, candidate_json, confidence_map_json,
+                missing_fields_json, clarifying_question, duplicate_of_evidence_id, review_state, created_at,
+                field_provenance_json, model_assisted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                candidate_id,
+                evidence_id,
+                merchant_id,
+                ext_out.candidate.model_dump_json(),
+                json.dumps(ext_out.confidence_map),
+                json.dumps(ext_out.missing_fields),
+                question,
+                dup_id,
+                review_state,
+                now,
+                json.dumps([row.as_dict() for row in ext_out.field_provenance]),
+                1 if ext_out.model_assisted else 0,
+            ),
+        )
+        receipt = CandidateReviewResponse(
+            read_method=method, read_text=read_text[:32000],
+            candidate_id=candidate_id,
+            evidence_id=evidence_id,
+            safe_filename=q_res.safe_filename,
+            content_digest=digest,
+            quarantine_status="passed",
+            review_state=review_state,
+            candidate=ext_out.candidate,
+            confidence_map=ext_out.confidence_map,
+            missing_fields=ext_out.missing_fields,
+            clarifying_question=question,
+            duplicate_of_evidence_id=dup_id,
+            pii_redacted=ext_out.pii_redacted,
+            field_provenance=[row.as_dict() for row in ext_out.field_provenance],
+            model_assisted=ext_out.model_assisted,
+        )
+
+        conn.execute("INSERT INTO upload_receipts VALUES (?, ?, ?, ?)", (merchant_id, key, digest, receipt.model_dump_json()))
+        record_audit(conn, merchant_id=merchant_id, actor_type="demo_extractor", action="EXTRACT_CANDIDATE",
+                     entity_ref=candidate_id, outcome=review_state,
+                     metadata={
+                         "read_method": method,
+                         "pii_redacted": ext_out.pii_redacted,
+                         "provider_payload_chars": ext_out.provider_payload_chars,
+                     })
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return receipt
 
 
@@ -429,6 +549,23 @@ def ingest_voice_note(
         require_merchant_consent(conn, merchant_id)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+
+    try:
+        q_res = scan_untrusted_upload(f"voice_note_{body.locale}.txt", body.transcript.encode("utf-8"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not q_res.passed:
+        record_audit(
+            conn,
+            merchant_id=merchant_id,
+            actor_type="quarantine",
+            action="QUARANTINE_BLOCK",
+            entity_ref=q_res.safe_filename,
+            outcome="blocked",
+            metadata={"flags": q_res.threat_flags, "channel": "voice"},
+        )
+        conn.commit()
+        raise HTTPException(status_code=422, detail=q_res.reason)
 
     drafts = _transcriber.parse_transcript(body.transcript, locale=body.locale)
     now = utc_now_iso()
@@ -498,6 +635,45 @@ def ingest_voice_note(
     return {"evidence_id": evidence_id, "drafts": out}
 
 
+@router.post("/candidates/{candidate_id}/reject")
+def reject_candidate(
+    candidate_id: str,
+    conn: sqlite3.Connection = Depends(active_db),
+    merchant_id: str = Depends(get_trusted_merchant_id),
+):
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cand = conn.execute(
+            "SELECT candidate_id, evidence_id, review_state FROM extracted_candidates WHERE candidate_id = ? AND merchant_id = ?",
+            (candidate_id, merchant_id),
+        ).fetchone()
+        if cand is None:
+            raise HTTPException(status_code=404, detail="Candidate not found for this merchant")
+        if cand["review_state"] == "confirmed":
+            raise HTTPException(
+                status_code=409,
+                detail="Confirmed records cannot be discarded; append a reversal instead.",
+            )
+        conn.execute(
+            "UPDATE extracted_candidates SET review_state = 'rejected' WHERE candidate_id = ?",
+            (candidate_id,),
+        )
+        record_audit(
+            conn,
+            merchant_id=merchant_id,
+            actor_type="merchant",
+            action="REJECT_CANDIDATE",
+            entity_ref=candidate_id,
+            outcome="rejected",
+            metadata={"evidence_id": cand["evidence_id"]},
+        )
+        conn.commit()
+        return {"candidate_id": candidate_id, "review_state": "rejected"}
+    except HTTPException:
+        conn.rollback()
+        raise
+
+
 @router.post("/evidence/confirm")
 def confirm_candidate(
     body: ConfirmCandidateRequest,
@@ -505,47 +681,61 @@ def confirm_candidate(
     merchant_id: str = Depends(get_trusted_merchant_id),
 ):
     conn.execute("BEGIN IMMEDIATE")
-    cand = conn.execute(
-        """
-        SELECT c.*, e.content_digest
-        FROM extracted_candidates c
-        JOIN evidence_assets e ON c.evidence_id = e.evidence_id
-        WHERE c.candidate_id = ? AND c.merchant_id = ?
-        """,
-        (body.candidate_id, merchant_id),
-    ).fetchone()
-    if cand is None:
-        raise HTTPException(status_code=404, detail="Candidate not found for this merchant")
-    if cand["review_state"] == "confirmed":
-        raise HTTPException(status_code=409, detail="Candidate already confirmed")
-
     try:
-        entry = append_bahi_entry(
-            conn,
-            merchant_id=merchant_id,
-            entry_type=body.entry_type,
-            amount_paise=body.amount_paise,
-            currency=body.currency,
-            supplier_name=body.supplier_name,
-            item_summary=body.item_summary,
-            invoice_date=body.invoice_date,
-            evidence_id=cand["evidence_id"],
-            evidence_digest=cand["content_digest"],
-            prior_entry_hash=body.prior_entry_hash,
-            settlement_utr=body.settlement_utr,
-            confirmed_by="merchant_tap",
-            commit=False,
-        )
-    except (ValueError, PermissionError) as exc:
-        raise HTTPException(status_code=400 if isinstance(exc, ValueError) else 403, detail=str(exc))
+        cand = conn.execute(
+            """
+            SELECT c.*, e.content_digest
+            FROM extracted_candidates c
+            JOIN evidence_assets e ON c.evidence_id = e.evidence_id
+            WHERE c.candidate_id = ? AND c.merchant_id = ?
+            """,
+            (body.candidate_id, merchant_id),
+        ).fetchone()
+        if cand is None:
+            raise HTTPException(status_code=404, detail="Candidate not found for this merchant")
+        if cand["review_state"] == "confirmed":
+            raise HTTPException(status_code=409, detail="Candidate already confirmed")
+        if cand["duplicate_of_evidence_id"]:
+            dup_confirmed = conn.execute(
+                "SELECT entry_id FROM bahi_entries WHERE merchant_id = ? AND evidence_id = ? LIMIT 1",
+                (merchant_id, cand["duplicate_of_evidence_id"]),
+            ).fetchone()
+            if dup_confirmed is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Duplicate evidence has already been confirmed in the ledger.",
+                )
 
-    conn.execute("INSERT INTO confirmation_links VALUES (?, ?)", (entry.entry_id, body.candidate_id))
-    conn.execute(
-        "UPDATE extracted_candidates SET review_state = 'confirmed' WHERE candidate_id = ?",
-        (body.candidate_id,),
-    )
-    conn.commit()
-    return entry
+        try:
+            entry = append_bahi_entry(
+                conn,
+                merchant_id=merchant_id,
+                entry_type=body.entry_type,
+                amount_paise=body.amount_paise,
+                currency=body.currency,
+                supplier_name=body.supplier_name,
+                item_summary=body.item_summary,
+                invoice_date=body.invoice_date,
+                evidence_id=cand["evidence_id"],
+                evidence_digest=cand["content_digest"],
+                prior_entry_hash=body.prior_entry_hash,
+                settlement_utr=body.settlement_utr,
+                confirmed_by="merchant_tap",
+                commit=False,
+            )
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=400 if isinstance(exc, ValueError) else 403, detail=str(exc))
+
+        conn.execute("INSERT INTO confirmation_links VALUES (?, ?)", (entry.entry_id, body.candidate_id))
+        conn.execute(
+            "UPDATE extracted_candidates SET review_state = 'confirmed' WHERE candidate_id = ?",
+            (body.candidate_id,),
+        )
+        conn.commit()
+        return entry
+    except HTTPException:
+        conn.rollback()
+        raise
 
 
 @router.post("/ledger/manual")
@@ -576,12 +766,18 @@ def create_manual_entry(
 
 @router.post("/webhooks/paytm-settlement")
 def receive_settlement_webhook(
+    request: Request,
     body: SettlementWebhookRequest,
     conn: sqlite3.Connection = Depends(active_db),
     merchant_id: str = Depends(get_trusted_merchant_id),
 ):
     try:
-        return ingest_settlement_webhook(conn, merchant_id=merchant_id, payload=body)
+        return ingest_settlement_webhook(
+            conn,
+            merchant_id=merchant_id,
+            payload=body,
+            signature_header=request.headers.get("x-paytm-signature"),
+        )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
@@ -612,72 +808,158 @@ def evaluate_policy(
     return result
 
 
-def approved_bundle(token, revision, entry_ids, peril, loss_paise, location_type):
-    fields = json.dumps([token, revision, sorted(entry_ids) if entry_ids else None, peril, loss_paise, location_type])
-    return hmac.new(_approval_secret, fields.encode(), hashlib.sha256).hexdigest()
+def _permit_error(exc: PermitError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=f"{exc.code}: {exc.message}")
 
 
-@router.get("/dossier/export.{kind}")
-def export_dossier(request: Request, kind: str, approval_token: str | None = None, consent_updated_at: str | None = None,
-                   peril: str = "monsoon_flood", loss_paise: int = Query(30_000_000, ge=0),
-                   location_type: str = "insured_premises", entry_ids: Annotated[list[str] | None, Query()] = None,
-                   conn: sqlite3.Connection = Depends(active_db), merchant_id: str = Depends(get_trusted_merchant_id)):
-    if kind not in {"json", "pdf"}:
-        raise HTTPException(404)
+@router.post("/dossier/preview")
+def preview_dossier(
+    body: DossierSelectionRequest,
+    conn: sqlite3.Connection = Depends(active_db),
+    merchant_id: str = Depends(get_trusted_merchant_id),
+):
+    """Compute the exact snapshot a human must review before approving anything."""
     try:
-        merchant = require_merchant_consent(conn, merchant_id)
-        payload = build_dossier_payload(conn, merchant_id=merchant_id, peril=peril, loss_paise=loss_paise,
-                                       location_type=location_type, entry_ids=entry_ids)
-        if approval_token is None:
-            receipt = approved_bundle(payload["expected_approval_token"], merchant["consent_updated_at"], entry_ids, peril, loss_paise, location_type)
-            if not hmac.compare_digest(receipt, request.cookies.get("bahi_approved", "")):
-                raise PermissionError("Approve this ledger snapshot before exporting.")
-        else:
-            check_consent_revision(conn, merchant_id, consent_updated_at)
-        if not payload["ledger_summary"]["chain_valid"] or (approval_token is not None and approval_token != payload["expected_approval_token"]):
-            raise ValueError("Integrity or approval changed. Review the ledger and approve again.")
-    except PermissionError as exc:
-        raise HTTPException(403, str(exc))
-    except ValueError as exc:
-        raise HTTPException(409, str(exc))
-    content = json.dumps(payload, ensure_ascii=False).encode() if kind == "json" else render_dossier_pdf(payload)
-    return Response(content, media_type=f"application/{kind}", headers={"Content-Disposition": f'attachment; filename="bahi_dossier.{kind}"', "Cache-Control":"no-store"})
+        manifest = build_manifest(
+            conn,
+            merchant_id=merchant_id,
+            purpose=body.purpose,
+            peril=body.peril,
+            loss_paise=body.loss_paise,
+            location_type=body.location_type,
+            entry_ids=body.entry_ids,
+        )
+    except PermitError as exc:
+        raise _permit_error(exc)
+    if not manifest["chain_valid"]:
+        raise HTTPException(409, "CHAIN_INVALID: Ledger integrity failed. Resolve it before preparing a dossier.")
+    return {"manifest": manifest, "manifest_hash": manifest["manifest_hash"]}
 
 
-def check_consent_revision(conn, merchant_id, revision):
-    merchant = require_merchant_consent(conn, merchant_id)
-    if revision != merchant["consent_updated_at"]:
-        changed = conn.execute("SELECT 1 FROM audit_events WHERE merchant_id=? AND action='UPDATE_DPDP_CONSENT' LIMIT 1", (merchant_id,)).fetchone()
-        if revision is not None or changed:
-            raise PermissionError("Consent has changed. Review the dossier and confirm again.")
-
-
-@router.post("/dossier/submit-pibpl")
-def submit_pibpl_dossier(
-    response: Response,
+@router.post("/dossier/approve")
+def approve_dossier(
+    request: Request,
     body: DossierApproveRequest,
     conn: sqlite3.Connection = Depends(active_db),
     merchant_id: str = Depends(get_trusted_merchant_id),
 ):
+    """Issue a short-lived, session-bound permit after an explicit merchant gesture."""
+    if body.confirm is not True:
+        raise HTTPException(422, "Approval requires an explicit confirmation gesture.")
+    session_id = require_session_id(request)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        check_consent_revision(conn, merchant_id, body.consent_updated_at)
-        result = submit_to_mock_pibpl_queue(
+        permit = issue_permit(
             conn,
             merchant_id=merchant_id,
-            approval_token=body.approval_token, entry_ids=body.entry_ids,
+            session_id=session_id,
+            purpose=body.purpose,
             peril=body.peril,
             loss_paise=body.loss_paise,
             location_type=body.location_type,
+            entry_ids=body.entry_ids,
+            observed_manifest_hash=body.observed_manifest_hash,
         )
-        merchant = require_merchant_consent(conn, merchant_id)
-        receipt = approved_bundle(body.approval_token, merchant["consent_updated_at"], body.entry_ids, body.peril, body.loss_paise, body.location_type)
-        response.set_cookie("bahi_approved", receipt, max_age=600, httponly=True, samesite="strict", path="/api/v1/dossier")
-        return result
+        conn.commit()
+    except PermitError as exc:
+        conn.rollback()
+        raise _permit_error(exc)
+    except Exception:
+        conn.rollback()
+        raise
+    return permit
+
+
+@router.post("/dossier/export")
+def export_dossier(
+    request: Request,
+    body: DossierExportRequest,
+    conn: sqlite3.Connection = Depends(active_db),
+    merchant_id: str = Depends(get_trusted_merchant_id),
+):
+    """Render a dossier for an approved snapshot. The permit travels in the body, never a URL."""
+    session_id = require_session_id(request)
+    try:
+        conn.execute("BEGIN")
+        manifest = validate_permit(
+            conn,
+            merchant_id=merchant_id,
+            session_id=session_id,
+            permit_id=body.permit_id,
+            purpose="export",
+        )
+        payload = build_dossier_payload(conn, merchant_id=merchant_id, manifest=manifest)
+    except PermitError as exc:
+        raise _permit_error(exc)
     except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    finally:
+        conn.rollback()
+    content = (
+        json.dumps(payload, ensure_ascii=False).encode()
+        if body.format == "json"
+        else render_dossier_pdf(payload)
+    )
+    return Response(
+        content,
+        media_type=f"application/{body.format}",
+        headers={
+            "Content-Disposition": f'attachment; filename="bahi_dossier.{body.format}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/dossier/submit-pibpl")
+def submit_pibpl_dossier(
+    request: Request,
+    body: DossierQueueRequest,
+    conn: sqlite3.Connection = Depends(active_db),
+    merchant_id: str = Depends(get_trusted_merchant_id),
+):
+    """Queue an approved dossier into the local mock broker sandbox."""
+    session_id = require_session_id(request)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        manifest = validate_permit(
+            conn,
+            merchant_id=merchant_id,
+            session_id=session_id,
+            permit_id=body.permit_id,
+            purpose="queue",
+        )
+        replay = queue_receipt_exists(conn, merchant_id, body.permit_id)
+        if replay is not None:
+            conn.rollback()
+            return {
+                "dossier_id": replay["dossier_id"],
+                "replayed": True,
+                "status": replay["status"],
+                "disclaimer": (
+                    "LOCAL MOCK ONLY — Not submitted to Paytm Insurance Broking Pvt. Ltd. or any insurer."
+                ),
+                "created_at": replay["created_at"],
+                "manifest_hash": manifest["manifest_hash"],
+            }
+        result = submit_to_mock_pibpl_queue(
+            conn, merchant_id=merchant_id, approval_id=body.permit_id, manifest=manifest
+        )
+        conn.commit()
+        return result
+    except PermitError as exc:
+        conn.rollback()
+        raise _permit_error(exc)
+    except PermissionError as exc:
+        conn.rollback()
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
+        conn.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        conn.rollback()
+        raise
 
 
 @router.post("/demo/reset")
@@ -894,3 +1176,42 @@ def list_audit_events(
         (merchant_id, safe_limit),
     ).fetchall()
     return {"events": [dict(r) for r in rows]}
+
+
+class SoundboxTtsRequest(BaseModel):
+    gap: bool = False
+
+
+@router.post("/soundbox/tts")
+def soundbox_tts(body: SoundboxTtsRequest):
+    """Privacy-safe Soundbox audio via Sarvam bulbul:v3 when SARVAM_API_KEY is configured."""
+    import base64
+    import os
+    import httpx
+
+    api_key = os.getenv("SARVAM_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="SARVAM_API_KEY is not configured.")
+
+    text = (
+        "Namaste! Your stock has crossed the demo cover limit. Review your Bahi on your phone."
+        if body.gap
+        else "Namaste! Your daily Bahi closing check is ready. Review your bills on your phone."
+    )
+    try:
+        res = httpx.post(
+            "https://api.sarvam.ai/text-to-speech",
+            headers={"api-subscription-key": api_key},
+            json={"text": text, "target_language_code": "en-IN", "model": "bulbul:v3"},
+            timeout=12.0,
+        )
+        res.raise_for_status()
+        audios = res.json().get("audios") or []
+        if not audios:
+            raise HTTPException(status_code=502, detail="Sarvam TTS returned empty audio.")
+        wav_bytes = base64.b64decode(audios[0])
+        return Response(content=wav_bytes, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Sarvam TTS unavailable: {type(exc).__name__}")

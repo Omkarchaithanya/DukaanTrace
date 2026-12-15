@@ -392,7 +392,7 @@ On resume, LangGraph can re-enter a node. Keep side effects out of interrupt nod
 
 ## Z3 rule and source register
 
-The following is the existing **synthetic** register with proposed executable predicates. Its document_id is `IRDAI-BSUS-DEMO-WORDING-2026`, policy_version `BSUS-DEMO-2026.1`. The identifier is historical and conveys no regulatory endorsement. Page/section refer to synthetic chunks. Hash is the first 16 lowercase hex digits of SHA-256 over the UTF-8 string document_id|policy_version|clause_id|chunk_text. Preserve this format for older passports. Use full SHA-256 plus PDF edition and reviewer attestation for any new published-wording register.
+The following is the existing **synthetic** register with proposed executable predicates. Its document_id is `IRDAI-BSUS-DEMO-WORDING-2026`, policy_version `BSUS-DEMO-2026.2`. The identifier is historical and conveys no regulatory endorsement. Page/section refer to synthetic chunks. Hash is the first 16 lowercase hex digits of SHA-256 over the UTF-8 string document_id|policy_version|clause_id|chunk_text. Preserve this format for older passports. Use full SHA-256 plus PDF edition and reviewer attestation for any new published-wording register.
 
 | Clause ID | Demo page | Demo section | Chunk hash | Proposed check |
 |---|---:|---|---|---|

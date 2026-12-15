@@ -2,19 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BookOpenCheck,
   Check,
+  CheckCircle2,
   Copy,
   Download,
+  Edit3,
   FileSearch,
+  FileText,
   Fingerprint,
   FolderPlus,
   GitBranch,
   Link2,
+  Lock,
   Maximize2,
   Printer,
   Search,
   Share2,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { api } from '../api';
@@ -29,6 +36,7 @@ interface Props {
   onRefresh: () => Promise<void>;
   onError: (msg: string) => void;
   onSuccess: (msg: string) => void;
+  initialEntryId?: string | null;
 }
 export function CounterfoilView({
   ledger,
@@ -36,9 +44,10 @@ export function CounterfoilView({
   onRefresh,
   onError,
   onSuccess,
+  initialEntryId,
 }: Props) {
   const [search, setSearch] = useState('');
-  const [id, setId] = useState('');
+  const [id, setId] = useState(initialEntryId ?? '');
   const [ids, setIds] = useState<string[]>([]);
   const [mode, setMode] = useState<'certificate' | 'source' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,6 +61,12 @@ export function CounterfoilView({
   const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [issue, setIssue] = useState('');
   const [field, setField] = useState('');
+  const [openDna, setOpenDna] = useState<Record<number, boolean>>({});
+  const [expandAllDna, setExpandAllDna] = useState(false);
+  const [openDiffField, setOpenDiffField] = useState<string | null>(null);
+  const [adjustMode, setAdjustMode] = useState<'CORRECTION' | 'REVERSAL' | null>(null);
+  const [adjustRupees, setAdjustRupees] = useState('');
+  const [adjustNote, setAdjustNote] = useState('');
   const selectedId = entry?.entry_id;
   const allowed = merchant.consent_status === 'granted';
   useEffect(() => {
@@ -71,7 +86,7 @@ export function CounterfoilView({
     return () => {
       live = false;
     };
-  }, [selectedId, allowed, ledger.approval_token, merchant.consent_updated_at]);
+  }, [selectedId, allowed, ledger.chain.merkle_root, merchant.consent_updated_at]);
   useEffect(() => {
     if (mode) dialog.current?.showModal();
     else dialog.current?.close();
@@ -165,27 +180,80 @@ export function CounterfoilView({
     ['Merkle root at seal', entry.merkle_root],
   ];
   const lineage = [
-    [
-      'Original evidence',
-      provenance?.source?.safe_filename ??
+    {
+      label: 'Original evidence',
+      value:
+        provenance?.source?.safe_filename ??
         (entry.evidence_id
           ? 'Source metadata unavailable'
           : 'Manual or seeded entry'),
-    ],
-    [
-      'Document digest',
-      entry.evidence_digest +
+      preview:
+        provenance?.source?.safe_filename ??
+        (entry.evidence_id ? 'Metadata missing' : 'No file attached'),
+      badge: provenance?.source ? 'File-backed' : entry.evidence_id ? 'Unavailable' : 'Seeded / Manual',
+      tone: provenance?.source ? 'ok' : 'muted',
+      note: 'Original supplier invoice or photo stored separately from derived fields.',
+      icon: FileText,
+    },
+    {
+      label: 'Document digest',
+      value:
+        entry.evidence_digest +
         (entry.evidence_id ? '' : ' (generated manual-entry digest)'),
-    ],
-    [
-      'Extracted candidate',
-      provenance?.candidate_id ?? 'No identifiable candidate retained',
-    ],
-    ['Merchant confirmation', entry.confirmed_by + ' · ' + entry.created_at],
-    ['Entry hash', entry.entry_hash],
-    ['Previous hash link', entry.prev_hash],
-    ['Merkle root at seal', entry.merkle_root],
-  ];
+      preview: entry.evidence_digest.slice(0, 14) + '…',
+      badge: entry.evidence_id ? 'SHA-256' : 'Generated',
+      tone: entry.evidence_id ? 'info' : 'muted',
+      note: 'Cryptographic fingerprint of the evidence bytes to detect file substitution.',
+      icon: Fingerprint,
+    },
+    {
+      label: 'Extracted candidate',
+      value: provenance?.candidate_id ?? 'No identifiable candidate retained',
+      preview: provenance?.candidate_id
+        ? provenance.candidate_id.slice(0, 14) + '…'
+        : 'Direct entry',
+      badge: provenance?.candidate_id ? 'AI / OCR' : 'No OCR',
+      tone: provenance?.candidate_id ? 'info' : 'muted',
+      note: 'Untrusted extraction proposal reviewed before any ledger write.',
+      icon: Sparkles,
+    },
+    {
+      label: 'Merchant confirmation',
+      value: entry.confirmed_by + ' · ' + entry.created_at,
+      preview: entry.confirmed_by,
+      badge: 'Human confirmed',
+      tone: 'ok',
+      note: 'Explicit human approval required before sealing into the append-only Bahi.',
+      icon: UserCheck,
+    },
+    {
+      label: 'Entry hash',
+      value: entry.entry_hash,
+      preview: entry.entry_hash.slice(0, 14) + '…',
+      badge: affected ? 'Tamper detected' : 'Sealed',
+      tone: affected ? 'bad' : 'ok',
+      note: 'SHA-256 seal binding previous hash, payload, evidence digest, UTR, and timestamp.',
+      icon: Lock,
+    },
+    {
+      label: 'Previous hash link',
+      value: entry.prev_hash,
+      preview: entry.prev_hash.slice(0, 14) + '…',
+      badge: 'Chained',
+      tone: 'info',
+      note: 'Links this record to its predecessor so history cannot be silently rewritten.',
+      icon: Link2,
+    },
+    {
+      label: 'Merkle root at seal',
+      value: entry.merkle_root,
+      preview: entry.merkle_root.slice(0, 14) + '…',
+      badge: 'Anchored',
+      tone: 'info',
+      note: 'Ledger-wide Merkle tree root computed when this counterfoil was sealed.',
+      icon: ShieldCheck,
+    },
+  ] as const;
   return (
     <div className="vault">
       <div className="vault-grid">
@@ -324,7 +392,105 @@ export function CounterfoilView({
                 ? 'Remove from dossier'
                 : 'Add to dossier'}
             </button>
+            {entry.entry_type !== 'REVERSAL' && (
+              <>
+                <button
+                  className="btn secondary"
+                  disabled={!allowed || busy}
+                  onClick={() => {
+                    setAdjustMode((m) => (m === 'CORRECTION' ? null : 'CORRECTION'));
+                    setAdjustRupees((entry.amount_paise / 100).toFixed(2));
+                    setAdjustNote(`Corrected amount for #${entry.seq_no}`);
+                  }}
+                >
+                  <Edit3 size={14} />
+                  Edit amount
+                </button>
+                <button
+                  className="btn secondary"
+                  disabled={!allowed || busy}
+                  onClick={() => {
+                    setAdjustMode((m) => (m === 'REVERSAL' ? null : 'REVERSAL'));
+                    setAdjustRupees((entry.amount_paise / 100).toFixed(2));
+                    setAdjustNote(`Crossed out #${entry.seq_no} (${entry.supplier_name})`);
+                  }}
+                >
+                  <Trash2 size={14} />
+                  Remove (Reverse)
+                </button>
+              </>
+            )}
           </div>
+          {adjustMode && (
+            <div className="mt-3 rounded-xl border border-[#BAE6FD] bg-[#F8FBFE] p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <strong className="text-[#002970]">
+                  {adjustMode === 'CORRECTION'
+                    ? `Append Correction for #${entry.seq_no} (original row stays sealed)`
+                    : `Append Cross-out Reversal for #${entry.seq_no} (removes from stock)`}
+                </strong>
+                <button type="button" className="text-action" onClick={() => setAdjustMode(null)}>
+                  Cancel
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-[#64748B]">
+                    {adjustMode === 'CORRECTION' ? 'New corrected amount (₹)' : 'Amount to reverse (₹)'}
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={adjustRupees}
+                    onChange={(e) => setAdjustRupees(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-[#64748B]">Reason / Note</span>
+                  <input
+                    type="text"
+                    value={adjustNote}
+                    onChange={(e) => setAdjustNote(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                className="btn primary"
+                onClick={() =>
+                  act(async () => {
+                    const paise = Math.round(Number(adjustRupees) * 100);
+                    if (!Number.isFinite(paise) || paise <= 0) {
+                      throw new Error('Enter a valid positive rupee amount.');
+                    }
+                    const created = await api.createManualEntry({
+                      entry_type: adjustMode,
+                      amount_paise: paise,
+                      currency: entry.currency,
+                      supplier_name: entry.supplier_name,
+                      item_summary: adjustNote.trim() || `${adjustMode} of #${entry.seq_no}`,
+                      invoice_date: entry.invoice_date,
+                      prior_entry_hash: entry.entry_hash,
+                    });
+                    setAdjustMode(null);
+                    setId(created.entry_id);
+                    await onRefresh();
+                    onSuccess(
+                      adjustMode === 'CORRECTION'
+                        ? `Appended correction #${created.seq_no}.`
+                        : `Crossed out #${entry.seq_no} via reversal #${created.seq_no}.`,
+                    );
+                  })
+                }
+              >
+                {adjustMode === 'CORRECTION' ? 'Save Correction Entry' : 'Confirm Cross-out Reversal'}
+              </button>
+            </div>
+          )}
         </div>
         <aside className="panel inspect no-print">
           <h2>
@@ -390,108 +556,339 @@ export function CounterfoilView({
         </aside>
       </div>
       <div className="vault-details no-print">
-        <section className="panel">
-          <h2>
-            <GitBranch />
-            Evidence DNA
-          </h2>
+        <section className="panel dna-panel">
+          <div className="vault-panel-head">
+            <div>
+              <h2>
+                <GitBranch />
+                Evidence DNA
+              </h2>
+              <p className="vault-panel-sub">
+                7-link cryptographic lineage from source evidence to Merkle seal
+              </p>
+            </div>
+            <div className="vault-panel-tools">
+              <span
+                className={
+                  'dna-pill ' +
+                  (affected
+                    ? 'bad'
+                    : entry.evidence_id
+                      ? 'ok'
+                      : 'info')
+                }
+              >
+                {affected
+                  ? 'Seal Broken'
+                  : entry.evidence_id
+                    ? '7/7 File-Backed'
+                    : 'Manual / Seeded'}
+              </span>
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => {
+                  const next = !expandAllDna;
+                  setExpandAllDna(next);
+                  setOpenDna(
+                    next
+                      ? Object.fromEntries(lineage.map((_, idx) => [idx, true]))
+                      : {},
+                  );
+                }}
+              >
+                {expandAllDna ? 'Collapse all' : 'Expand all'}
+              </button>
+            </div>
+          </div>
           <div className="dna">
-            {lineage.map(([k, v], i) => (
-              <details key={k} className={affected && i === 4 ? 'failed' : ''}>
-                <summary>{k}</summary>
-                <code>{v}</code>
-              </details>
-            ))}
+            {lineage.map((node, i) => {
+              const Icon = node.icon;
+              const isFailed = affected && i === 4;
+              const isOpen = Boolean(openDna[i] || isFailed);
+              return (
+                <div
+                  key={node.label}
+                  className={
+                    'dna-node ' +
+                    (isOpen ? 'open ' : '') +
+                    (isFailed ? 'failed' : '')
+                  }
+                >
+                  <button
+                    type="button"
+                    className="dna-trigger"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpenDna((prev) => ({ ...prev, [i]: !prev[i] }))
+                    }
+                  >
+                    <span className="dna-step-left">
+                      <Icon size={14} className="dna-step-icon" />
+                      <span className="dna-step-title">{node.label}</span>
+                    </span>
+                    <span className="dna-step-right">
+                      <code className="dna-preview">{node.preview}</code>
+                      <span className={'dna-pill ' + node.tone}>
+                        {node.badge}
+                      </span>
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <div className="dna-body">
+                      <p className="dna-note">{node.note}</p>
+                      <div className="dna-code-row">
+                        <code>{node.value}</code>
+                        <button
+                          type="button"
+                          className="dna-copy-btn"
+                          onClick={() => copy(node.value, node.label)}
+                          title={`Copy ${node.label}`}
+                        >
+                          <Copy size={13} />
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           {affected && (
             <div role="alert" className="failure">
               <b>The stored record no longer matches its seal.</b>
-              <p>Expected digest</p>
-              <code>{chain.expected_hash}</code>
-              <p>Observed digest</p>
-              <code>{chain.observed_hash}</code>
+              <div className="failure-diff">
+                <div>
+                  <p>Expected digest</p>
+                  <code>{chain.expected_hash}</code>
+                </div>
+                <div>
+                  <p>Observed digest</p>
+                  <code>{chain.observed_hash}</code>
+                </div>
+              </div>
             </div>
           )}
-          {related.map((e) => (
-            <button
-              className="text-action"
-              key={e.entry_id}
-              onClick={() => setId(e.entry_id)}
-            >
-              Linked record #{e.seq_no} · {e.entry_type}
-            </button>
-          ))}
+          {related.length > 0 && (
+            <div className="dna-related">
+              {related.map((e) => (
+                <button
+                  className="text-action"
+                  key={e.entry_id}
+                  onClick={() => setId(e.entry_id)}
+                >
+                  Linked record #{e.seq_no} · {e.entry_type}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
-        <section className="panel">
-          <h2>
-            <BookOpenCheck />
-            Source to record
-          </h2>
+        <section className="panel source-panel">
+          <div className="vault-panel-head">
+            <div>
+              <h2>
+                <BookOpenCheck />
+                Source to record
+              </h2>
+              <p className="vault-panel-sub">
+                Trace confirmed Bahi values back to supplier bill and settlement
+              </p>
+            </div>
+            <span
+              className={
+                'dna-pill ' +
+                (provenance?.document_available
+                  ? provenance?.source_digest_matches === false
+                    ? 'bad'
+                    : 'ok'
+                  : 'muted')
+              }
+            >
+              {provenance?.document_available
+                ? provenance?.source_digest_matches === false
+                  ? 'Digest Mismatch'
+                  : 'Document-Backed'
+                : 'No File Attached'}
+            </span>
+          </div>
+
           {issue && <p role="alert">{issue}</p>}
-          <p>
-            {provenance?.source?.safe_filename ??
-              (entry.evidence_id
-                ? 'Source details unavailable.'
-                : 'This record was created without an original supplier document.')}
-          </p>
-          <button
-            className="btn secondary"
-            disabled={!provenance?.document_available || !allowed}
-            onClick={() => setMode('source')}
-          >
-            <FileSearch size={15} />
-            Preview original evidence
-          </button>
-          {provenance?.source_digest_matches === false && (
-            <p className="bad">Original file digest mismatch.</p>
-          )}
-          {provenance?.extracted ? (
-            Object.entries(provenance.extracted).map(([key, value]) => (
-              <details
-                key={key}
-                name="comparison-field"
-                onToggle={(e) => {
-                  if (e.currentTarget.open) setField(key);
-                  else setField((f) => (f === key ? '' : f));
-                }}
+
+          <div className="source-slot">
+            <div className="source-slot-head">
+              <span className="source-slot-label">1. Original Supplier Evidence</span>
+              {provenance?.source_digest_matches === true && (
+                <span className="dna-pill ok">
+                  <CheckCircle2 size={12} /> Digest Verified
+                </span>
+              )}
+              {provenance?.source_digest_matches === false && (
+                <span className="dna-pill bad">Digest Mismatch</span>
+              )}
+            </div>
+            <div className="source-file-card">
+              <div className="source-file-meta">
+                <FileText size={18} className="source-file-icon" />
+                <div>
+                  <strong>
+                    {provenance?.source?.safe_filename ??
+                      (entry.evidence_id
+                        ? 'Source details unavailable'
+                        : 'Manual or seeded opening record')}
+                  </strong>
+                  <span>
+                    {provenance?.source
+                      ? `${provenance.source.media_type} · ${provenance.source.source_label}`
+                      : entry.evidence_id
+                        ? 'Original file metadata could not be loaded.'
+                        : 'Select an uploaded bill (e.g. #4) or upload in Intake to inspect source bytes.'}
+                  </span>
+                </div>
+              </div>
+              <button
+                className="btn secondary"
+                disabled={!provenance?.document_available || !allowed}
+                onClick={() => setMode('source')}
               >
-                <summary>{key.replaceAll('_', ' ')}</summary>
-                <p>Extracted · {String(value ?? 'Unresolved')}</p>
-                <p>
-                  Confirmed ·{' '}
-                  {String(entry[key as keyof typeof entry] ?? 'Unresolved')}
-                </p>
-                <p>
-                  Source · {provenance.source?.safe_filename} (document level)
-                </p>
-                <p>
-                  {provenance.missing_fields.includes(key)
-                    ? 'Flagged during extraction'
-                    : value === entry[key as keyof typeof entry]
-                      ? 'Value matches confirmation'
-                      : 'Changed at confirmation'}
-                </p>
-              </details>
-            ))
-          ) : (
-            <p>No field-level extraction is available for this record.</p>
-          )}
-          {field && allowed && provenance?.document_available && (
-            <OriginalEvidence
-              url={base + '/source'}
-              name={provenance.source!.safe_filename}
-            />
-          )}
-          <p>
-            {provenance?.settlement
-              ? 'Matched payment event · ' + provenance.settlement.event_id
-              : 'No matched settlement event.'}
-          </p>
+                <FileSearch size={15} />
+                Preview original evidence
+              </button>
+            </div>
+          </div>
+
+          <div className="source-slot">
+            <div className="source-slot-head">
+              <span className="source-slot-label">2. AI Extraction vs. Confirmed Record</span>
+              <span className="dna-pill info">
+                {provenance?.extracted ? 'OCR / AI Reviewed' : 'Direct Entry'}
+              </span>
+            </div>
+            {provenance?.extracted ? (
+              <div className="source-diff-list">
+                {Object.entries(provenance.extracted).map(([key, value]) => {
+                  const confirmedVal = entry[key as keyof typeof entry];
+                  const flagged = provenance.missing_fields.includes(key);
+                  const matched = value === confirmedVal;
+                  const isOpen = openDiffField === key;
+                  const activeField = field === key;
+                  return (
+                    <div
+                      key={key}
+                      className={
+                        'source-diff-row ' +
+                        (isOpen ? 'open ' : '') +
+                        (activeField ? 'active' : '')
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="source-diff-trigger"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setOpenDiffField((prev) => (prev === key ? null : key))
+                        }
+                      >
+                        <b>{key.replaceAll('_', ' ')}</b>
+                        <span className="source-diff-summary-right">
+                          <span className="source-diff-confirmed-val">
+                            {String(confirmedVal ?? 'Unresolved')}
+                          </span>
+                          <span
+                            className={
+                              'dna-pill ' +
+                              (flagged ? 'bad' : matched ? 'ok' : 'info')
+                            }
+                          >
+                            {flagged
+                              ? 'Flagged'
+                              : matched
+                                ? 'Matched'
+                                : 'Edited'}
+                          </span>
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="source-diff-body">
+                          <div className="source-diff-vals">
+                            <div>
+                              <small>AI Proposed</small>
+                              <span>{String(value ?? 'Unresolved')}</span>
+                            </div>
+                            <div>
+                              <small>Merchant Confirmed</small>
+                              <span>{String(confirmedVal ?? 'Unresolved')}</span>
+                            </div>
+                          </div>
+                          {provenance?.document_available && allowed && (
+                            <button
+                              type="button"
+                              className="text-action"
+                              onClick={() =>
+                                setField((f) => (f === key ? '' : key))
+                              }
+                            >
+                              {activeField
+                                ? 'Hide document preview'
+                                : 'Inspect in original bill'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="source-empty-box">
+                No field-level extraction is available for this record (seeded or manual entry).
+              </div>
+            )}
+            {field && allowed && provenance?.document_available && (
+              <OriginalEvidence
+                url={base + '/source'}
+                name={provenance.source!.safe_filename}
+              />
+            )}
+          </div>
+
+          <div className="source-slot">
+            <div className="source-slot-head">
+              <span className="source-slot-label">3. Paytm Settlement Link (Sandbox)</span>
+              <span
+                className={
+                  'dna-pill ' + (provenance?.settlement ? 'ok' : 'muted')
+                }
+              >
+                {provenance?.settlement ? 'UTR Matched' : 'Unlinked'}
+              </span>
+            </div>
+            {provenance?.settlement ? (
+              <div className="source-settlement-card">
+                <div>
+                  <strong>Event · {provenance.settlement.event_id}</strong>
+                  <span>
+                    UTR: <code>{entry.settlement_utr || '—'}</code> ·{' '}
+                    {provenance.settlement.status}
+                  </span>
+                </div>
+                <small className="source-disclaimer">
+                  Payment reference proves settlement event only — not physical ownership or delivery.
+                </small>
+              </div>
+            ) : (
+              <div className="source-empty-box">
+                No matched settlement event. Link a simulated Paytm UTR in Intake to attach payment provenance.
+              </div>
+            )}
+          </div>
         </section>
       </div>
       <DossierActions
         ledger={ledger}
         ids={selected}
+        onSelectAll={() => setIds(ledger.entries.map((e) => e.entry_id))}
+        onClearSelection={() => setIds([])}
         onRefresh={onRefresh}
         onError={onError}
         onSuccess={onSuccess}

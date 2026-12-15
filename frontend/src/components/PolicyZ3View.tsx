@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle, ClipboardList, Layers, Workflow, MessageCircle,
@@ -34,13 +34,31 @@ export function PolicyZ3View() {
   const [loading, setLoading] = useState(false);
   const [facts,setFacts]=useState('');
   const [expandedNode, setExpandedNode] = useState<number>(3);
+  // Every control change bumps the input version and invalidates any solve that
+  // is still in flight, so a late response can never overwrite newer facts.
+  const [inputVersion, setInputVersion] = useState(0);
+  const requestSeq = useRef(0);
+  const [dirty, setDirty] = useState(false);
 
-  async function runEval(overrides?: {
-    peril?: string;
-    location_type?: string | null;
-    loss_paise?: number | null;
-    question?: string;
-  }) {
+  /** Discard the in-flight solve and any result that no longer matches the controls. */
+  function invalidateForInputChange() {
+    requestSeq.current += 1;
+    setLoading(false);
+    setResult(null);
+    setError(null);
+    setDirty(true);
+    setInputVersion((v) => v + 1);
+  }
+
+  async function runEval(
+    overrides?: {
+      peril?: string;
+      location_type?: string | null;
+      loss_paise?: number | null;
+      question?: string;
+    },
+    version?: number,
+  ) {
     let lossVal: number | null;
     if (overrides?.loss_paise !== undefined) {
       lossVal = overrides.loss_paise;
@@ -55,8 +73,12 @@ export function PolicyZ3View() {
         return;
       }
     }
+    const seq = ++requestSeq.current;
+    const solvedVersion = version ?? inputVersion;
     setLoading(true);
-    setError(null);setResult(null);
+    setError(null);
+    setResult(null);
+    setDirty(false);
     try {
       const p = overrides?.peril ?? peril;
       const loc = overrides?.location_type !== undefined ? overrides.location_type : locationType;
@@ -67,11 +89,16 @@ export function PolicyZ3View() {
         loss_paise: lossVal,
         question: q || undefined,
       });
-      setFacts(`${p} · ${loc ?? "unknown"}`);setResult(res);
+      // A newer request (or a control change) superseded this one: drop it.
+      if (seq !== requestSeq.current) return;
+      setFacts(`${p} · ${loc ?? "unknown"}`);
+      setResult(res);
+      setInputVersion(solvedVersion);
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       setError(e instanceof Error ? e.message : 'Policy solver service unavailable');
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }
 
@@ -104,8 +131,8 @@ export function PolicyZ3View() {
         },
         {
           title: '3. Z3 Solver',
-          sub: result.z3_proven?'Integer model verified':'Rule decision',
-          detail: result.formula_text,
+          sub: result.z3_status === 'PROVED' ? 'Counterexample query UNSAT' : result.z3_status === 'UNAVAILABLE' ? 'Service unavailable' : 'Rule decision',
+          detail: result.proof_detail || result.formula_text,
         },
         {
           title: '4. Proof Result',
@@ -137,7 +164,7 @@ export function PolicyZ3View() {
             <label className="block text-[11px] font-semibold text-[#64748B]">Hypothetical Peril</label>
             <select
               aria-label="Hypothetical peril" value={peril}
-              onChange={(e) => setPeril(e.target.value)}
+              onChange={(e) => { setPeril(e.target.value); invalidateForInputChange(); }}
               className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 text-xs font-medium"
             >
               <option value="monsoon_flood">Monsoon Flood / Waterlogging</option>
@@ -156,7 +183,7 @@ export function PolicyZ3View() {
               aria-invalid={lossError ? true : undefined}
               aria-describedby={lossError ? 'policy-loss-error' : undefined}
               value={lossRupees}
-              onChange={(e) => { setLossRupees(e.target.value); setLossError(null); }}
+              onChange={(e) => { setLossRupees(e.target.value); setLossError(null); invalidateForInputChange(); }}
               className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 font-mono-tabular text-xs font-bold"
             />
             {lossError && (
@@ -184,7 +211,7 @@ export function PolicyZ3View() {
             <label className="block text-[11px] font-semibold text-[#64748B]">Stock Location</label>
             <select
               aria-label="Stock location" value={locationType}
-              onChange={(e) => setLocationType(e.target.value)}
+              onChange={(e) => { setLocationType(e.target.value); invalidateForInputChange(); }}
               className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 text-xs font-medium"
             >
               <option value="insured_premises">Inside Insured Shop / Godown</option>
@@ -200,7 +227,7 @@ export function PolicyZ3View() {
             type="text"
             placeholder="e.g., Is my customer's scooter parked outside covered?"
             aria-label="Policy question" value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => { setQuestion(e.target.value); invalidateForInputChange(); }}
             className="mt-1 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-3 py-2 text-xs"
           />
         </div>
@@ -211,7 +238,11 @@ export function PolicyZ3View() {
             onClick={() => {
               const q = "Is my customer's scooter parked outside covered?";
               setQuestion(q);
-              void runEval({ question: q });
+              // The question itself is a new set of facts, so this run owns the
+              // next input version and supersedes anything still in flight.
+              const nextVersion = inputVersion + 1;
+              setInputVersion(nextVersion);
+              void runEval({ question: q }, nextVersion);
             }}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#DCE8F2] bg-[#F4F8FC] px-3.5 py-2 text-xs font-bold text-[#002970] hover:bg-[#E8F7FF]"
           >
@@ -221,9 +252,30 @@ export function PolicyZ3View() {
         </details>
       </section>
 
+      {/* Facts changed since the last proof: no figure is left on screen. */}
+      {dirty && !loading && !error && (
+        <section
+          role="status"
+          aria-live="polite"
+          data-stale-facts="true"
+          className="rounded-2xl border border-[#D97706]/40 bg-[#FFFBEB] p-4 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 text-[#D97706]" />
+            <div>
+              <h4 className="text-sm font-bold text-[#92400E]">Facts changed — result cleared</h4>
+              <p className="text-xs text-[#92400E]">
+                The controls no longer match the last proof, so no coverage figure is shown.
+                Press <b>Run Z3 Proof</b> to evaluate the current facts.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Honest Solver Error State */}
       {error && (
-        <section className="rounded-2xl border border-[#DC2626]/40 bg-[#FEF2F2] p-5 shadow-sm space-y-3">
+        <section role="alert" className="rounded-2xl border border-[#DC2626]/40 bg-[#FEF2F2] p-5 shadow-sm space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-5 w-5 text-[#DC2626]" />
@@ -283,9 +335,19 @@ export function PolicyZ3View() {
                 Z3 VERDICT: {result.verdict}
               </span>
               <span className="font-mono-tabular text-[11px] text-[#64748B]">
-                {result.z3_proven?'SMT model verified':'Deterministic rule check'} • {result.policy_version}
+                {result.z3_status === 'PROVED'
+                  ? 'Invariant proved by counterexample query (UNSAT)'
+                  : result.z3_status === 'UNAVAILABLE'
+                    ? 'Proof service unavailable — no payout published'
+                    : 'Deterministic rule check'} • {result.policy_version}
               </span>
             </div>
+
+            {result.proof_detail && (
+              <p className="rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] p-2 text-[11px] text-[#10233F]">
+                {result.proof_detail}
+              </p>
+            )}
 
 
             <div className="proof-flow grid grid-cols-1 gap-2 sm:grid-cols-5">

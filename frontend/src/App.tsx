@@ -2,10 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   BookMarked,
   Calculator,
-  Home, Store, ShieldCheck, ChevronRight, Globe2, PanelLeft,
+  ChevronRight,
+  Globe2,
+  Home,
+  PanelLeft,
   PlayCircle,
   ScanLine,
+  ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
+  Store,
 } from 'lucide-react';
 import { api } from './api';
 import { BahiHome } from './components/BahiHome';
@@ -14,25 +20,39 @@ import { CounterfoilView } from './components/CounterfoilView';
 import { DisasterReplayView } from './components/DisasterReplayView';
 import { IntakeReview } from './components/IntakeReview';
 import { JudgeControlDrawer } from './components/JudgeControlDrawer';
+import { MobilePreviewView } from './components/MobilePreviewView';
 import { PolicyZ3View } from './components/PolicyZ3View';
 import { TrustInspector } from './components/TrustInspector';
 import { VerificationPortal } from './components/VerificationPortal';
-import type { LedgerResponse, MerchantProfile } from './types';
+import type { ConsentPurpose, LedgerResponse, MerchantProfile } from './types';
 
-type Tab = 'home' | 'intake' | 'counterfoil' | 'policy' | 'replay';
+type Tab = 'home' | 'intake' | 'counterfoil' | 'policy' | 'replay' | 'mobile';
 
-const NAV_ITEMS: Array<{ id: Tab; label: string; sub: string; icon: typeof Home }> = [
+const IS_EMBED_MOBILE =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('embed') === 'mobile';
+
+if (IS_EMBED_MOBILE && typeof document !== 'undefined') {
+  document.documentElement.classList.add('embed-mobile');
+}
+
+const ALL_NAV_ITEMS: Array<{ id: Tab; label: string; sub: string; icon: typeof Home }> = [
   { id: 'home', label: 'Ledger', sub: 'Merchant overview', icon: Home },
   { id: 'intake', label: 'Intake', sub: 'Evidence Studio', icon: ScanLine },
   { id: 'counterfoil', label: 'Counterfoil', sub: 'Evidence Vault', icon: BookMarked },
   { id: 'policy', label: 'Policy Z3', sub: 'Formal Proof Lab', icon: Calculator },
   { id: 'replay', label: 'Replay', sub: 'Disaster Simulator', icon: PlayCircle },
+  { id: 'mobile', label: 'Mobile', sub: 'Merchant Phone', icon: Smartphone },
 ];
+
+const NAV_ITEMS = IS_EMBED_MOBILE
+  ? ALL_NAV_ITEMS.filter((item) => item.id !== 'mobile')
+  : ALL_NAV_ITEMS;
 
 export function App() {
   const initialTab = () => NAV_ITEMS.find(n => n.id === location.hash.slice(1))?.id ?? 'home';
   const [tab, selectTab] = useState<Tab>(initialTab);
-  function setTab(next: Tab) { location.hash = next; selectTab(next); window.scrollTo(0,0); }
+  function setTab(next: Tab) { location.hash = next; selectTab(next); window.scrollTo(0, 0); }
   useEffect(() => {
     const sync = () => selectTab(initialTab());
     window.addEventListener('hashchange', sync);
@@ -44,6 +64,8 @@ export function App() {
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [judgeDrawerOpen, setJudgeDrawerOpen] = useState(false);
   const [walkthrough, setWalkthrough] = useState(false);
+  const [consentBusy, setConsentBusy] = useState<ConsentPurpose | null>(null);
+  const [focusEntryId, setFocusEntryId] = useState<string | null>(null);
 
   // Check if user opened a QR verification route: /counterfoil/<id>/verify
   const [verifyEntryId] = useState<string | null>(() => {
@@ -69,12 +91,12 @@ export function App() {
 
   useEffect(() => {
     if (verifyEntryId) return;
-    const sync=()=>{if(document.visibilityState==='visible')void refresh().catch(()=>{})};
-    window.addEventListener('focus',sync);
-    const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('bahi-ledger'):null;
-    if(channel)channel.onmessage=sync;
-    return ()=>{window.removeEventListener('focus',sync);channel?.close()};
-  },[refresh,verifyEntryId]);
+    const sync = () => { if (document.visibilityState === 'visible') void refresh().catch(() => { }) };
+    window.addEventListener('focus', sync);
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('bahi-ledger') : null;
+    if (channel) channel.onmessage = sync;
+    return () => { window.removeEventListener('focus', sync); channel?.close() };
+  }, [refresh, verifyEntryId]);
   if (verifyEntryId) {
     return (
       <VerificationPortal
@@ -84,15 +106,20 @@ export function App() {
     );
   }
 
-  async function handleToggleConsent() {
+  async function handleToggleConsent(purpose: ConsentPurpose, granted: boolean) {
     if (!merchant) return;
+    setConsentBusy(purpose);
     try {
-      const next = merchant.consent_status === 'granted' ? 'revoked' : 'granted';
-      await api.updateConsent(next);
+      const next = granted ? 'granted' : 'revoked';
+      await api.updateConsent(next, purpose);
       await refresh();
-      showSuccess(`DPDP consent updated to '${next}'.`);
+      showSuccess(
+        `Consent for ${purpose.replace('_', ' ')} is now ${next}.`,
+      );
     } catch (e) {
       showError(e instanceof Error ? e.message : 'Consent update failed');
+    } finally {
+      setConsentBusy(null);
     }
   }
 
@@ -129,44 +156,48 @@ export function App() {
 
   return (
     <div className="app-frame">
-      <aside className="rail no-print">
-        <BahiLogo/>
+      {!IS_EMBED_MOBILE && (
+        <aside className="rail no-print">
+          <BahiLogo />
 
-        <nav aria-label="Workspace Navigation">{NAV_ITEMS.map(({id,label,sub,icon:Icon}) =>
-          <button key={id} aria-current={tab===id?'page':undefined} onClick={()=>setTab(id)}>
-            <Icon size={19}/><span><b>{label}</b><small>{sub}</small></span>{tab===id && <ChevronRight size={14}/>}
-          </button>)}</nav>
-        <div className="rail-foot"><ShieldCheck size={18}/><div><b>Local sandbox</b><small>Hackathon prototype</small></div></div>
-      </aside>
+          <nav aria-label="Workspace Navigation">{NAV_ITEMS.map(({ id, label, sub, icon: Icon }) =>
+            <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+              <Icon size={19} /><span><b>{label}</b><small>{sub}</small></span>{tab === id && <ChevronRight size={14} />}
+            </button>)}</nav>
+          <div className="rail-foot"><ShieldCheck size={18} /><div><b>Local sandbox</b><small>Hackathon prototype</small></div></div>
+        </aside>
+      )}
       <div className="workspace">
         <header className="topbar no-print">
-          <div className="breadcrumb"><PanelLeft size={17}/><span>Workspace</span><ChevronRight size={14}/><b>{activeNav.label}</b></div>
-          <div className="mobile-brand"><BahiLogo variant="compact"/></div>
+          <div className="breadcrumb"><PanelLeft size={17} /><span>Workspace</span><ChevronRight size={14} /><b>{activeNav.label}</b></div>
+          <div className="mobile-brand"><BahiLogo variant="compact" /></div>
           <div className="top-actions"><span className="demo-tag">DEMO — NOT AN INSURANCE DECISION</span>
-            <button className="btn secondary" onClick={()=>setJudgeDrawerOpen(true)}><SlidersHorizontal size={16}/>Judge Controls</button>
+            <button className="btn secondary" onClick={() => setJudgeDrawerOpen(true)}><SlidersHorizontal size={16} />Judge Controls</button>
           </div>
         </header>
         <main className="page-stack" data-workspace={tab}>
           {walkthrough && <section className="judge-guide no-print" aria-label="Judge walkthrough">
             <div aria-live="polite"><small>Judge walkthrough · Act {stage + 1} of {NAV_ITEMS.length}</small><p>{prompts[stage]}</p></div>
-            <div className="guide-controls">{stage < NAV_ITEMS.length - 1 && <button onClick={() => setTab(NAV_ITEMS[stage + 1].id)}>Next act <ChevronRight size={15}/></button>}
+            <div className="guide-controls">{stage < NAV_ITEMS.length - 1 && <button onClick={() => setTab(NAV_ITEMS[stage + 1].id)}>Next act <ChevronRight size={15} /></button>}
               <button onClick={() => setWalkthrough(false)}>Exit walkthrough</button></div>
-            <div className="guide-track" aria-hidden="true"><i style={{transform: `scaleX(${(stage + 1) / NAV_ITEMS.length})`}}/></div>
+            <div className="guide-track" aria-hidden="true"><i style={{ transform: `scaleX(${(stage + 1) / NAV_ITEMS.length})` }} /></div>
           </section>}
           {tab !== 'home' && <div className="page-heading no-print"><div><div className="section-kicker">{activeNav.label} workspace</div>
-            <h1>{{home:'Merchant overview', intake:'Invoice review desk',counterfoil:'Counterfoil vault',policy:'Policy proof lab',replay:'Disaster replay'}[tab]}</h1>
-            <p>{{home:'Your stock, demo cover and evidence in one place.',intake:'Compare the source with the fields below. Only your confirmation changes the ledger.',counterfoil:'Inspect a merchant-confirmed record and trace its evidence.',policy:'Test a hypothetical loss against the synthetic policy rules.',replay:'Rehearse a shop incident with your own ledger and policy facts.'}[tab]}</p></div>
-            {merchant && <span className="profile-pill"><Store size={16}/>{merchant.display_name.split(' Kirana')[0]}<Globe2 size={14}/> {merchant.locale}</span>}
+            <h1>{{ home: 'Merchant overview', intake: 'Invoice review desk', counterfoil: 'Counterfoil vault', policy: 'Policy proof lab', replay: 'Disaster replay', mobile: 'Merchant phone preview' }[tab]}</h1>
+            <p>{{ home: 'Your stock, demo cover and evidence in one place.', intake: 'Compare the source with the fields below. Only your confirmation changes the ledger.', counterfoil: 'Inspect a merchant-confirmed record and trace its evidence.', policy: 'Test a hypothetical loss against the synthetic policy rules.', replay: 'Rehearse a shop incident with your own ledger and policy facts.', mobile: 'Live 390px merchant mobile preview — uploads and confirmations sync directly to the ledger.' }[tab]}</p></div>
+            {merchant && <span className="profile-pill"><Store size={16} />{merchant.display_name.split(' Kirana')[0]}<Globe2 size={14} /> {merchant.locale}</span>}
           </div>}
-          {ledger?.verification_scope && <div className="sandbox-banner no-print"><span>Isolated demo workspace</span><button className="text-action" onClick={async()=>{try{await api.leaveDemo();await refresh();setToast(null)}catch(e){showError(e instanceof Error ? e.message : 'Return to merchant ledger failed')}}}>Return to merchant ledger</button></div>}
+          {ledger?.verification_scope && <div className="sandbox-banner no-print"><span>Isolated demo workspace</span><button className="text-action" onClick={async () => { try { await api.leaveDemo(); await refresh(); setToast(null) } catch (e) { showError(e instanceof Error ? e.message : 'Return to merchant ledger failed') } }}>Return to merchant ledger</button></div>}
           {toast && (
             <div
-              role="status"
-              className={`no-print flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-xs ${
-                toast.kind === 'ok'
-                  ? 'border-[#059669]/30 bg-[#ECFDF5] text-[#059669]'
-                  : 'border-[#DC2626]/30 bg-[#FEF2F2] text-[#DC2626]'
-              }`}
+              role={toast.kind === 'err' ? 'alert' : 'status'}
+              aria-live={toast.kind === 'err' ? 'assertive' : 'polite'}
+              aria-atomic="true"
+              data-toast-kind={toast.kind}
+              className={`no-print flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-xs ${toast.kind === 'ok'
+                ? 'border-[#059669]/30 bg-[#ECFDF5] text-[#059669]'
+                : 'border-[#DC2626]/30 bg-[#FEF2F2] text-[#DC2626]'
+                }`}
             >
               <span className="min-w-0 [overflow-wrap:anywhere]">{toast.msg}</span>
               <button type="button" onClick={() => setToast(null)} className="ml-3 font-bold underline">
@@ -206,7 +237,8 @@ export function App() {
                   merchant={merchant}
                   ledger={ledger}
                   onNavigate={setTab}
-                  onToggleConsent={() => void handleToggleConsent()}
+                  onToggleConsent={(purpose, granted) => void handleToggleConsent(purpose, granted)}
+                  consentBusy={consentBusy}
                   onStartWalkthrough={walkthrough ? undefined : () => setWalkthrough(true)}
                 />
               )}
@@ -216,6 +248,10 @@ export function App() {
                   onRefresh={refresh}
                   onError={showError}
                   onSuccess={showSuccess}
+                  onOpenCounterfoil={(entryId) => {
+                    setFocusEntryId(entryId);
+                    setTab('counterfoil');
+                  }}
                 />
               )}
               {tab === 'counterfoil' && (
@@ -225,6 +261,7 @@ export function App() {
                   onRefresh={refresh}
                   onError={showError}
                   onSuccess={showSuccess}
+                  initialEntryId={focusEntryId}
                 />
               )}
               {tab === 'policy' && <PolicyZ3View />}
@@ -236,9 +273,10 @@ export function App() {
                   onSuccess={showSuccess}
                 />
               )}
+              {tab === 'mobile' && !IS_EMBED_MOBILE && <MobilePreviewView />}
             </>
           )}
-          {ledger && <div className="no-print"><TrustInspector ledger={ledger}/></div>}
+          {ledger && <div className="no-print"><TrustInspector ledger={ledger} /></div>}
         </main>
       </div>
 
@@ -254,10 +292,10 @@ export function App() {
               <button
                 key={id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setTab(id)}
-                className={`flex min-h-[56px] flex-col items-center justify-center py-2 text-[11px] font-bold ${
-                  active ? 'text-[#007BC4]' : 'text-[#64748B]'
-                }`}
+                className={`flex min-h-[56px] flex-col items-center justify-center py-2 text-[11px] font-bold ${active ? 'text-[#007BC4]' : 'text-[#64748B]'
+                  }`}
               >
                 <Icon className="h-4 w-4" />
                 <span className="mt-0.5">{label}</span>

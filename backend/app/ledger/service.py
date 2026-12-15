@@ -129,12 +129,22 @@ def record_audit(
 
 
 def require_merchant_consent(conn: sqlite3.Connection, merchant_id: str) -> sqlite3.Row:
+    """Gate evidence intake and ledger writes on purpose-specific DPDP consent.
+
+    ``consent_records`` is authoritative for the ``intake`` purpose; the derived
+    ``merchants.consent_status`` column is also checked so an aggregate revocation
+    (including one written by older tooling) always blocks writes.
+    """
     row = conn.execute("SELECT * FROM merchants WHERE merchant_id = ?", (merchant_id,)).fetchone()
     if row is None:
         raise KeyError(f"Unknown merchant '{merchant_id}'")
-    if row["consent_status"] != "granted":
+    # Local import keeps ``consent`` (which imports ``utc_now_iso``) cycle-free.
+    from backend.app.consent import is_granted
+
+    if row["consent_status"] != "granted" or not is_granted(conn, merchant_id, "intake"):
         raise PermissionError(
-            f"DPDP consent is '{row['consent_status']}'. Explicit opt-in consent is required before ledger or evidence actions."
+            "DPDP consent for intake is not granted. Explicit purpose-specific opt-in "
+            "is required before evidence ingestion or ledger writes."
         )
     return row
 
@@ -312,6 +322,7 @@ def project_inventory(conn: sqlite3.Connection, merchant_id: str) -> tuple[dict[
     totals = {"stock": 0, "equipment": 0}
     remaining: dict[str, int] = {}
     classes: dict[str, str] = {}
+    signs: dict[str, int] = {}
     rows = conn.execute(
         """SELECT entry_type, entry_hash, prior_entry_hash, amount_paise
            FROM bahi_entries WHERE merchant_id = ? ORDER BY seq_no""",
@@ -325,10 +336,12 @@ def project_inventory(conn: sqlite3.Connection, merchant_id: str) -> tuple[dict[
             item_class = "stock"
             totals[item_class] += amount
             remaining[row["entry_hash"]] = amount
+            signs[row["entry_hash"]] = 1
         elif kind == "ADD_ASSET":
             item_class = "equipment"
             totals[item_class] += amount
             remaining[row["entry_hash"]] = amount
+            signs[row["entry_hash"]] = 1
         elif prior in classes:
             item_class = classes[prior]
             if kind == "REVERSAL":
@@ -337,15 +350,19 @@ def project_inventory(conn: sqlite3.Connection, merchant_id: str) -> tuple[dict[
                 # Tracked so a later CORRECTION can restate a return instead of
                 # restoring the whole returned amount.
                 remaining[row["entry_hash"]] = amount
+                signs[row["entry_hash"]] = -1
             else:  # CORRECTION replaces the remaining value of its linked entry
-                totals[item_class] += amount - remaining.get(prior, 0)
+                sign = signs.get(prior, 1)
+                totals[item_class] += sign * (amount - remaining.get(prior, 0))
                 remaining[prior] = 0
                 remaining[row["entry_hash"]] = amount
+                signs[row["entry_hash"]] = sign
         else:
             # Legacy v1 rows whose origin predates this projection.
             item_class = "equipment"
             totals[item_class] += -amount if kind == "REVERSAL" else amount
             remaining[row["entry_hash"]] = 0 if kind == "REVERSAL" else amount
+            signs[row["entry_hash"]] = -1 if kind == "REVERSAL" else 1
         classes[row["entry_hash"]] = item_class
     return totals, remaining
 
@@ -374,6 +391,7 @@ def verify_chain(conn: sqlite3.Connection, merchant_id: str) -> ChainVerifyRespo
 
     expected_prev = GENESIS_HASH
     hashes: list[str] = []
+    missing_evidence_entries: list[str] = []
     for seq, r in enumerate(rows, start=1):
         if r["seq_no"] != seq:
             return ChainVerifyResponse(valid=False, total_entries=len(rows), merkle_root=r["merkle_root"],
@@ -389,6 +407,8 @@ def verify_chain(conn: sqlite3.Connection, merchant_id: str) -> ChainVerifyRespo
                     return ChainVerifyResponse(valid=False, total_entries=len(rows), merkle_root=r["merkle_root"],
                                                corrupted_entry_id=r["entry_id"], expected_hash=r["evidence_digest"],
                                                observed_hash=observed, reason="Original document differs from the sealed evidence digest.")
+            else:
+                missing_evidence_entries.append(r["entry_id"])
         if r["prev_hash"] != expected_prev:
             return ChainVerifyResponse(
                 valid=False,
@@ -452,11 +472,17 @@ def verify_chain(conn: sqlite3.Connection, merchant_id: str) -> ChainVerifyRespo
             reason="Merkle root mismatch at head of ledger.",
         )
 
+    reason = (
+        f"Chain hashes verified across {len(rows)} counterfoil entries; original source bytes unavailable for {len(missing_evidence_entries)} entry(s)."
+        if missing_evidence_entries
+        else f"All {len(rows)} counterfoil entries verified cleanly from genesis."
+    )
     return ChainVerifyResponse(
         valid=True,
         total_entries=len(rows),
         merkle_root=recomputed_merkle,
-        reason=f"All {len(rows)} counterfoil entries verified cleanly from genesis.",
+        evidence_unavailable_entries=missing_evidence_entries,
+        reason=reason,
     )
 
 
@@ -505,6 +531,12 @@ def reset_and_seed_demo(conn: sqlite3.Connection, merchant_id: str = "merch_laks
             now,
         ),
     )
+    # Purpose-specific consent baseline: intake/export/queue granted, external
+    # third-party inference deliberately withheld until the merchant opts in.
+    from backend.app.consent import seed_baseline
+
+    seed_baseline(conn, merchant_id)
+    seed_baseline(conn, "merch_other_002")
     conn.commit()
 
     append_bahi_entry(

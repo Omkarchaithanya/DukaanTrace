@@ -108,6 +108,18 @@ CREATE TABLE IF NOT EXISTS source_documents (
     original_bytes BLOB NOT NULL
 );
 
+CREATE TRIGGER IF NOT EXISTS trg_source_docs_no_update
+BEFORE UPDATE ON source_documents
+BEGIN
+    SELECT RAISE(ABORT, 'source_documents is append-only: UPDATE is forbidden');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_source_docs_no_delete
+BEFORE DELETE ON source_documents
+BEGIN
+    SELECT RAISE(ABORT, 'source_documents is append-only: DELETE is forbidden');
+END;
+
 CREATE TABLE IF NOT EXISTS confirmation_links (
     entry_id TEXT PRIMARY KEY REFERENCES bahi_entries(entry_id) ON DELETE CASCADE,
     candidate_id TEXT UNIQUE NOT NULL REFERENCES extracted_candidates(candidate_id)
@@ -134,6 +146,35 @@ CREATE TABLE IF NOT EXISTS settlement_events (
     created_at TEXT NOT NULL,
     UNIQUE (merchant_id, idempotency_key)
 );
+
+CREATE TABLE IF NOT EXISTS approvals (
+    merchant_id TEXT NOT NULL REFERENCES merchants(merchant_id),
+    approval_id TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('export', 'queue')),
+    consent_revision INTEGER NOT NULL CHECK (consent_revision >= 0),
+    policy_version TEXT NOT NULL,
+    merkle_root TEXT NOT NULL,
+    total_declared_stock_paise INTEGER NOT NULL CHECK (total_declared_stock_paise >= 0),
+    manifest_hash TEXT NOT NULL,
+    manifest_json TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    session_binding TEXT NOT NULL,
+    approved_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (merchant_id, approval_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_approvals_no_update
+BEFORE UPDATE ON approvals
+BEGIN
+    SELECT RAISE(ABORT, 'approvals is append-only: UPDATE is forbidden');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_approvals_no_delete
+BEFORE DELETE ON approvals
+BEGIN
+    SELECT RAISE(ABORT, 'approvals is append-only: DELETE is forbidden');
+END;
 
 CREATE TABLE IF NOT EXISTS broker_dossier_queue (
     dossier_id TEXT PRIMARY KEY,
@@ -171,10 +212,36 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path) -> None:
-    """Initialize schema and triggers idempotently."""
+    """Initialize schema and triggers idempotently, then apply additive migrations."""
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        migrate(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Additive, in-place migrations for databases created before a column existed.
+
+    No migration rewrites or reseals confirmed ledger history. Older queue rows keep
+    their original approval_token manifest digest and remain readable.
+    """
+    queue_columns = {row[1] for row in conn.execute("PRAGMA table_info(broker_dossier_queue)")}
+    if "approval_id" not in queue_columns:
+        conn.execute("ALTER TABLE broker_dossier_queue ADD COLUMN approval_id TEXT")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_approval ON broker_dossier_queue(merchant_id, approval_id)"
+    )
+    # Per-field provenance for reviewed candidates (added in the AI-task slice).
+    candidate_columns = {row[1] for row in conn.execute("PRAGMA table_info(extracted_candidates)")}
+    if "field_provenance_json" not in candidate_columns:
+        conn.execute("ALTER TABLE extracted_candidates ADD COLUMN field_provenance_json TEXT DEFAULT '[]'")
+    if "model_assisted" not in candidate_columns:
+        conn.execute("ALTER TABLE extracted_candidates ADD COLUMN model_assisted INTEGER DEFAULT 0")
+    # Purpose-specific consent: give older workspaces an explicit baseline instead
+    # of leaving their legacy merchant flag as an implicit grant.
+    from backend.app.consent import backfill_from_legacy
+
+    backfill_from_legacy(conn)

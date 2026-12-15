@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import BASE_DIR, settings
 from backend.app.db import get_connection, init_db
+from backend.app.dossier.permits import SESSION_COOKIE
 from backend.app.ledger.service import reset_and_seed_demo
 from backend.app.routers.api import router
 
@@ -42,6 +44,8 @@ def create_app() -> FastAPI:
             "http://127.0.0.1:5173",
             "http://localhost:5174",
             "http://127.0.0.1:5174",
+            "http://localhost:5176",
+            "http://127.0.0.1:5176",
         ],
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
@@ -73,6 +77,14 @@ def create_app() -> FastAPI:
         result = await call_next(request)
         if request.url.path.startswith("/api/"):
             result.headers["Cache-Control"] = "no-store"
+        if not request.cookies.get(SESSION_COOKIE):
+            result.set_cookie(
+                SESSION_COOKIE,
+                uuid.uuid4().hex,
+                httponly=True,
+                samesite="strict",
+                path="/api/v1",
+            )
         return result
     return app
 

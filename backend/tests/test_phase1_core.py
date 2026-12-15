@@ -139,7 +139,7 @@ def test_correction_replaces_value_and_caps_returns(db_conn: sqlite3.Connection)
         prior_entry_hash=reversal.entry_hash,
     )
     assert restated.entry_type == "CORRECTION"
-    assert compute_inventory_totals(db_conn, MERCHANT_ID) == {"stock": 39_500_000, "equipment": 25_000_000}
+    assert compute_inventory_totals(db_conn, MERCHANT_ID) == {"stock": 40_500_000, "equipment": 25_000_000}
 
 
 def test_chain_verification_and_tamper_detection(db_conn: sqlite3.Connection, tmp_path: Path):

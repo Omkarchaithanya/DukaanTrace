@@ -7,7 +7,6 @@ import io
 from pypdf import PdfWriter
 import json
 import sqlite3
-import hashlib
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
@@ -19,7 +18,6 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from backend.app.ledger.service import (
-    compute_approval_token,
     compute_net_stock_paise,
     list_bahi_entries,
     record_audit,
@@ -30,37 +28,35 @@ from backend.app.ledger.service import (
 from backend.app.models.schemas import PolicyEvalRequest
 from backend.app.money import format_inr
 from backend.app.policy_z3.engine import evaluate_policy_z3
-from backend.app.policy_z3.rules import POLICY_VERSION
 
 
 def build_dossier_payload(
     conn: sqlite3.Connection,
     *,
     merchant_id: str,
-    peril: str = "monsoon_flood",
-    loss_paise: int = 30_000_000,
-    location_type: str = "insured_premises",
-    entry_ids: list[str] | None = None,
+    manifest: dict,
 ) -> dict:
+    """Assemble the dossier from an already-validated approval manifest.
+
+    Every scope field (selection, scenario, stock, root, policy version) comes from the
+    server-issued permit, never from the request body.
+    """
     merchant = require_merchant_consent(conn, merchant_id)
     entries = list_bahi_entries(conn, merchant_id)
-    if entry_ids is not None:
-        selected = set(entry_ids)
-        entries = [entry for entry in entries if entry.entry_id in selected]
-        if not entries or len(entries) != len(selected):
-            raise ValueError("Selected counterfoils are unavailable in this merchant workspace.")
+    selected = set(manifest["entry_ids"])
+    entries = [entry for entry in entries if entry.entry_id in selected]
+    if len(entries) != len(selected):
+        raise ValueError("Selected counterfoils are unavailable in this merchant workspace.")
     chain = verify_chain(conn, merchant_id)
     stock_paise = compute_net_stock_paise(conn, merchant_id)
     eval_res = evaluate_policy_z3(
         stock_paise=stock_paise,
         sum_insured_paise=int(merchant["sum_insured_paise"]),
-        req=PolicyEvalRequest(peril=peril, loss_paise=loss_paise, location_type=location_type),
-    )
-    expected_token = compute_approval_token(
-        merchant_id=merchant_id,
-        policy_version=POLICY_VERSION,
-        merkle_root=chain.merkle_root,
-        total_declared_stock_paise=stock_paise,
+        req=PolicyEvalRequest(
+            peril=manifest["peril"],
+            loss_paise=manifest["loss_paise"],
+            location_type=manifest["location_type"],
+        ),
     )
     snapshot_at = max([merchant["consent_updated_at"], *(entry.created_at for entry in entries)])
     return {
@@ -76,6 +72,13 @@ def build_dossier_payload(
             "sum_insured_paise": int(merchant["sum_insured_paise"]),
             "sum_insured_formatted": format_inr(int(merchant["sum_insured_paise"])),
         },
+        "approval": {
+            "manifest_hash": manifest["manifest_hash"],
+            "purpose": manifest["purpose"],
+            "policy_version": manifest["policy_version"],
+            "consent_revision": manifest["consent_revision"],
+            "entry_ids": manifest["entry_ids"],
+        },
         "ledger_summary": {
             "total_confirmed_stock_paise": stock_paise,
             "total_confirmed_stock_formatted": format_inr(stock_paise),
@@ -85,7 +88,6 @@ def build_dossier_payload(
             "chain_valid": chain.valid,
             "integrity_label": chain.label,
         },
-        "expected_approval_token": expected_token,
         "entries": [e.model_dump() for e in entries],
         "verification": chain.model_dump(),
         "evidence": {e.entry_id: provenance_for(conn, e, include_document=True) for e in entries},
@@ -98,33 +100,16 @@ def submit_to_mock_pibpl_queue(
     conn: sqlite3.Connection,
     *,
     merchant_id: str,
-    approval_token: str,
-    peril: str,
-    loss_paise: int,
-    location_type: str,
-    entry_ids: list[str] | None = None,
+    approval_id: str,
+    manifest: dict,
 ) -> dict:
-    payload = build_dossier_payload(
-        conn,
-        merchant_id=merchant_id,
-        peril=peril,
-        loss_paise=loss_paise,
-        location_type=location_type, entry_ids=entry_ids,
-    )
+    payload = build_dossier_payload(conn, merchant_id=merchant_id, manifest=manifest)
     if not payload["ledger_summary"]["chain_valid"]:
         raise ValueError("Cannot submit dossier: Bahi Merkle chain failed integrity verification.")
-    if approval_token != payload["expected_approval_token"]:
-        raise ValueError(
-            "Hash-bound approval token is invalid or stale (stock/merkle_root changed after approval). Please re-confirm."
-        )
 
-    selection = sorted(entry["entry_id"] for entry in payload["entries"])
-    scope = [merchant_id, approval_token, payload["merchant"]["consent_updated_at"],
-             selection, peril, loss_paise, location_type]
-    digest = hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
-    dossier_id = f"pibpl_demo_{digest}"
+    dossier_id = f"pibpl_demo_{manifest['manifest_hash'][:24]}"
     existing = conn.execute(
-        "SELECT created_at FROM broker_dossier_queue WHERE merchant_id=? AND dossier_id=?",
+        "SELECT created_at, approval_id FROM broker_dossier_queue WHERE merchant_id=? AND dossier_id=?",
         (merchant_id, dossier_id),
     ).fetchone()
     now = existing["created_at"] if existing else utc_now_iso()
@@ -133,19 +118,21 @@ def submit_to_mock_pibpl_queue(
             """
             INSERT INTO broker_dossier_queue (
                 dossier_id, merchant_id, policy_version, merkle_root,
-                total_stock_paise, approval_token, evaluation_json, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                total_stock_paise, approval_token, evaluation_json, status, created_at, approval_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 dossier_id,
                 merchant_id,
-                POLICY_VERSION,
-                payload["ledger_summary"]["merkle_root"],
-                payload["ledger_summary"]["total_confirmed_stock_paise"],
-                approval_token,
-                json.dumps({**payload["policy_evaluation"], "entry_ids": [e["entry_id"] for e in payload["entries"]]}),
+                manifest["policy_version"],
+                manifest["merkle_root"],
+                manifest["stock_paise"],
+                # Legacy column retains the immutable manifest digest for existing readers.
+                manifest["manifest_hash"],
+                json.dumps({**payload["policy_evaluation"], "entry_ids": manifest["entry_ids"]}),
                 "QUEUED_IN_MOCK_PIBPL_SANDBOX",
                 now,
+                approval_id,
             ),
         )
         record_audit(
@@ -155,15 +142,15 @@ def submit_to_mock_pibpl_queue(
             action="SUBMIT_MOCK_PIBPL_DOSSIER",
             entity_ref=dossier_id,
             outcome="queued_sandbox",
+            metadata={"approval_id": approval_id, "manifest_hash": manifest["manifest_hash"]},
         )
-        conn.commit()
     return {
         "dossier_id": dossier_id,
         "replayed": existing is not None,
         "status": "QUEUED_IN_MOCK_PIBPL_SANDBOX",
         "disclaimer": "LOCAL MOCK ONLY — Not submitted to Paytm Insurance Broking Pvt. Ltd. or any insurer.",
         "created_at": now,
-        "approval_token": approval_token,
+        "manifest_hash": manifest["manifest_hash"],
     }
 
 

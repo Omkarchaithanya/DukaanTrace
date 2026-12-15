@@ -1,7 +1,10 @@
 import type {
   BahiEntry,
+  DossierPermit,
+  DossierPreview,
   Provenance,
   ChainVerifyResponse,
+  ConsentPurpose,
   LedgerResponse,
   MerchantProfile,
   PendingCandidate,
@@ -26,7 +29,7 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
     throw new Error(`HTTP ${res.status} · ${typeof err.detail === 'string' ? err.detail : 'Request could not be completed'}`);
   }
-  if(init?.method==='POST' && !url.endsWith('/policy/evaluate') && typeof BroadcastChannel==='function') {
+  if(init?.method==='POST' && !url.includes('/dossier/') && !url.endsWith('/policy/evaluate') && typeof BroadcastChannel==='function') {
     const updates=new BroadcastChannel('bahi-ledger');updates.postMessage('refresh');updates.close();
   }
   return res.json() as Promise<T>;
@@ -34,20 +37,20 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getMerchant: () => apiJson<MerchantProfile>('/api/v1/merchant'),
-  updateConsent: (consent_status: 'granted' | 'revoked') =>
+  updateConsent: (consent_status: 'granted' | 'revoked', purpose: ConsentPurpose | 'all' = 'all') =>
     apiJson<MerchantProfile>('/api/v1/merchant/consent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ consent_status }),
+      body: JSON.stringify({ consent_status, purpose }),
     }),
   getLedger: () => apiJson<LedgerResponse>('/api/v1/ledger'),
   verifyChain: () => apiJson<ChainVerifyResponse>('/api/v1/ledger/verify'),
-  uploadEvidence: async (file: File, imageTranscript = '') => {
+  uploadEvidence: async (file: File, imageTranscript = '', idempotencyKeyOverride?: string) => {
     const digest = await sha256Hex(await file.arrayBuffer());
     const fd = new FormData();
     fd.append('file', file);
     if (imageTranscript) fd.append('image_transcript', imageTranscript);
-    fd.append('idempotency_key', digest);
+    fd.append('idempotency_key', idempotencyKeyOverride || digest);
     fd.append('payload_hash', digest);
     return apiJson<PendingCandidate>('/api/v1/evidence/upload', {
       method: 'POST',
@@ -60,6 +63,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ transcript, locale }),
     }),
+  rejectCandidate: (candidateId: string) =>
+    apiJson<{ candidate_id: string; review_state: string }>(
+      `/api/v1/candidates/${encodeURIComponent(candidateId)}/reject`,
+      { method: 'POST' },
+    ),
   confirmCandidate: (payload: {
     candidate_id: string;
     amount_paise: number;
@@ -125,19 +133,58 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  submitPibpl: (payload: {
-    approval_token: string;
-    consent_updated_at: string;
-    entry_ids?: string[];
+  submitPibpl: (permit_id: string) =>
+    apiJson<{
+      dossier_id: string;
+      status: string;
+      disclaimer: string;
+      replayed: boolean;
+    }>('/api/v1/dossier/submit-pibpl', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ permit_id }),
+    }),
+  previewDossier: (payload: {
+    purpose: 'export' | 'queue';
     peril: string;
     loss_paise: number;
     location_type: string;
+    entry_ids?: string[];
   }) =>
-    apiJson<{ dossier_id: string; status: string; disclaimer: string }>('/api/v1/dossier/submit-pibpl', {
+    apiJson<DossierPreview>('/api/v1/dossier/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  approveDossier: (payload: {
+    purpose: 'export' | 'queue';
+    peril: string;
+    loss_paise: number;
+    location_type: string;
+    entry_ids?: string[];
+    observed_manifest_hash: string;
+    confirm: true;
+  }) =>
+    apiJson<DossierPermit>('/api/v1/dossier/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  exportDossier: async (payload: { permit_id: string; format: 'pdf' | 'json' }) => {
+    const res = await fetch('/api/v1/dossier/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+      throw new Error(
+        `HTTP ${res.status} · ${typeof err.detail === 'string' ? err.detail : 'Dossier export failed'}`,
+      );
+    }
+    return res.blob();
+  },
   leaveDemo: () => apiJson('/api/v1/demo/leave', {method:'POST'}),
   demoReset: () => apiJson<{ status: string }>('/api/v1/demo/reset', { method: 'POST' }),
   demoTamper: () => apiJson<{ status: string; entry_id: string }>('/api/v1/demo/tamper-digit', { method: 'POST' }),

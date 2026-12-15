@@ -1,4 +1,85 @@
-# DukaanTrace project status · 13 December 2026
+# DukaanTrace project status · 14 December 2026
+
+> **Reading this file.** The section immediately below is the current verified
+> state. Every section further down is a **historical log entry**: the test
+> counts, run times, amounts and product names in those sections describe the
+> build that existed at the time and are superseded. They are kept so the
+> history of the project stays readable. Where a historical entry says
+> “Parchi”, “Paytm Bahi-Sakshi”, “20/20” or “48 passes”, read it as the state
+> of that earlier build, not of today’s.
+
+## Current verified state · 14 December 2026
+
+**Verification run against this branch**
+
+| Suite | Command | Result |
+|---|---|---|
+| Backend regression | `.venv\Scripts\python.exe -m pytest backend/tests -q` | **83 passed**, 1 Starlette test-client deprecation warning |
+| Offline evaluation | `.venv\Scripts\python.exe evals/run_evals.py` | **28/28 passed** |
+| AI-task evaluation | `.venv\Scripts\python.exe evals/ai_task_eval.py` | no-AI path: **88.9 % field accuracy, 1 silent error, 11.1 % corrections, 55.6 % abstentions, ≈ 45–65 ms median (run-dependent)**. Model-assisted mode: **NOT RUN — no provider key configured** |
+| Production frontend | `npm --prefix frontend run build` | built successfully |
+| Browser acceptance | `node frontend/tests/workspaces.mjs` | five workspaces at six viewport widths; single-confirmation, stale-response, `aria-current` and fixed-fixture assertions passed |
+
+**What changed in this round (nine ordered slices)**
+
+1. **Approval permits.** Dossier export and broker-queue submission now need a
+   server-side permit issued by `POST /api/v1/dossier/approve` against an
+   observed snapshot digest. The permit is bound to the browser session, the
+   purpose, the consent revision, the exact entry selection, the scenario, the
+   policy version, the Merkle root and the stock total; it expires after ten
+   minutes and is revoked by any consent or ledger change. The old
+   deterministic public hash is gone and no credential appears in a GET URL.
+2. **Purpose consent.** `intake`, `external_inference`, `export` and `queue`
+   are separate permissions with an append-only revision history, readable at
+   `GET /api/v1/merchant/consent/history`. External inference is **off by
+   default**, is re-checked immediately before any transmission, and receives a
+   redacted, de-duplicated, length-capped payload.
+3. **Intake confirmation state.** A confirmed candidate becomes a sealed card
+   with a link to the appended entry; the repeat-submit control disappears and
+   a forced repeat POST returns **409** with no extra ledger row.
+4. **One measurable AI task.** Reading an unfamiliar invoice into sourced
+   fields, with per-field provenance and confidence, a clarification question
+   and mandatory human confirmation. Measured by `evals/ai_task_eval.py` over
+   nine held-out fixtures. The model-assisted arm reports **NOT RUN** when no
+   provider is configured; no live-provider number is invented.
+5. **Policy trust semantics.** The payout bound is proved by a counterexample
+   query that must return **UNSAT**. An undecided or timed-out solver yields
+   `ABSTAIN` with no figure. The electrical scenario is shop-stock-only, with
+   an explicit note that equipment is not a valued class.
+6. **Short write locks.** Idempotency is checked before inference, the
+   provider call runs outside any write transaction, and consent and
+   idempotency are re-checked inside a short commit transaction. A delayed
+   provider no longer blocks a concurrent writer.
+7. **Judge UX.** No stale post-confirmation state, stale policy responses are
+   discarded, the active mobile tab exposes `aria-current="page"`, errors are
+   announced, and the unfamiliar-invoice screenshot uses a fixed checked-in
+   fixture.
+8. **Demo script.** `docs/demo-script.md` is a tested clean-start script with
+   exact control names, expected figures, timings and a recovery table.
+9. **Hackathon package.** `docs/STAGE1_SUBMISSION.md` and
+   `docs/CASE_STUDY.md` carry the eight Stage 1 sections and the detailed case
+   study, with every assumption labelled.
+
+**Naming.** The product is **DukaanTrace**. “Paytm Bahi-Sakshi” is the
+repository codename used in `AGENTS.md` and the architecture notes, and
+“Parchi” was an earlier working name; both are historical.
+
+**Provider description.** The only optional external provider is **xAI
+(Grok)**, reached through one quote request per eligible bill when
+`XAI_API_KEY` is set **and** the `external_inference` purpose is granted. No
+live xAI request has been made in this repository. Earlier notes about
+Gemini, Groq or Sarvam integrations describe research candidates, not
+shipped adapters.
+
+**Still simulated or untested.** The settlement webhook, the Soundbox
+emulator and the PIBPL broker queue are simulators. The hash chain is a local
+tamper-evident record, not a legal signature. The document scanner runs inside
+FastAPI rather than in a separate OS process. Hindi and Kannada intake parse
+text transcripts, not microphone audio. The live xAI path, physical Soundbox
+hardware, remote-device QR verification, a licensed insurance partner and
+model-assisted evaluation numbers are all untested here.
+
+## Historical record
 
 ## Stage 1 submission check
 

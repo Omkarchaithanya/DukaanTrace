@@ -113,12 +113,12 @@ Open [the local app](http://127.0.0.1:8008/) and [API docs](http://127.0.0.1:800
 | `BAHI_VERIFICATION_ORIGIN` | Optional reachable origin for QR links. A phone's loopback address points to the phone. |
 | `BAHI_API_ORIGIN` | Override Vite's development proxy target when the backend uses another port. |
 | `BAHI_PLAYWRIGHT`, `BAHI_CHROMIUM`, `BAHI_PYTHON` | Optional paths for the browser harness to reuse installed tools. |
-| `GEMINI_API_KEY`, `SARVAM_API_KEY` | Configuration checks can report presence. The shipped flow operates locally without these providers. Health reports xAI configuration separately. |
+| `XAI_API_KEY`, `BAHI_LLM_MODEL` | Optional xAI (Grok) quote extraction. The request only runs when this key is present **and** the merchant has granted the `external_inference` consent purpose. Health reports the configuration state. |
 
 ```powershell
 .venv\Scripts\python.exe -m pytest backend/tests -q
-$env:PYTHONIOENCODING = 'utf-8'
-.venv\Scripts\python.exe -m evals.run_evals
+.venv\Scripts\python.exe evals/run_evals.py
+.venv\Scripts\python.exe evals/ai_task_eval.py
 npm --prefix frontend run build
 node frontend/tests/workspaces.mjs
 ```
@@ -127,20 +127,20 @@ The browser harness expects Playwright and Chromium. It starts its own backend a
 
 | Latest available evidence | Result and scope |
 |---|---|
-| Backend regression run during the redesign | **28 passed, 1 warning in 9.50s**. The warning is the Starlette TestClient dependency deprecation. Includes concurrency, returns, immutable entries, consent, unfamiliar inputs, dossier and verification. |
-| Offline eval artifact | **20 passed, 0 failed** across finance/crypto, security checks, policy and intake. Some cases overlap pytest. [Saved case-by-case results](../evals/latest_report.json) |
+| Backend regression run | **83 passed, 1 warning**. The warning is the Starlette TestClient dependency deprecation. Includes concurrency, returns, immutable entries, purpose consent and its revision history, approval permits, unfamiliar inputs with field provenance, the proved policy invariant, short write locks and verification. |
+| Offline eval artifact | **28/28 passed** across finance/crypto, security checks, policy, policy trust, intake, consent and the AI-task contract. Some cases overlap pytest. [Saved case-by-case results](../evals/latest_report.json) |
+| AI-task evaluation | Nine held-out unfamiliar invoices read by the no-AI path: **88.9 % field accuracy, 1 silent error, 11.1 % corrections, 55.6 % abstentions, ≈ 45–65 ms median (run-dependent)**. The model-assisted arm reports **NOT RUN** when no provider key is configured. [Report](../evals/ai_task_report.json) |
 | Production frontend | TypeScript and Vite production build passed. OCR language data, worker, runtime and shop artwork are bundled locally. |
-| Browser run on the final redesign | Five workspaces at 390, 768, 1024, 1280, 1440 and 1920 CSS pixels. Covered guided navigation, OCR, confirmation, policy, replay, dossier, QR and tamper workflows. A generated non-fixture bill read ₹387.95, requested its missing date, survived reload and produced one linked entry on confirmation. [Harness](../frontend/tests/workspaces.mjs) |
-
-These are recorded implementation runs. This documentation pass checked the source, routes and saved artifacts; it did not rerun the suites or perform a merchant usability study.
+| Browser run | Five workspaces at 390, 768, 1024, 1280, 1440 and 1920 CSS pixels. Covered guided navigation, OCR of the fixed checked-in fixture, a single confirmation that appends exactly once, a forced repeat confirmation rejected with 409, a discarded stale policy response, `aria-current` on the mobile tab, policy, replay, dossier, QR and tamper workflows. [Harness](../frontend/tests/workspaces.mjs) |
+| Judge script | `docs/demo-script.md` lists exact control names, expected figures, timings and recovery steps for a clean start on port 8008. Every named control is exercised by the browser harness. |
 
 ## Open work by approved slice
 
 | Slice | Delivered | Remaining acceptance work |
 |---|---|---|
 | 1 · Deterministic ledger | Integer money, class balances, immutable entries, duplicate receipts, concurrent-delivery and over-return tests, disposable tamper demonstration. | Versioned schema/seal migration and recovery rehearsal, including restart between commit and receipt delivery. Preserve existing hashes and source links during migration. |
-| 2 · Bounded intake | Local printed-English image OCR, PDF text extraction, visible readings, editable drafts, manual confirmation, transcript-based Hindi/Kannada examples. | OS-confined parser with capability tests, durable LangGraph interrupt/resume, server restart and consent-revocation tests across that workflow, purpose-specific consent, real audio capture/ASR. Handwriting, full invoice line-item reconciliation and scanned-PDF OCR remain limited. |
-| 3 · Policy and replay | Synthetic rules with citations, integer Z3 evaluator, abstention, both rehearsal scenarios and live ledger inputs. | Human review against an exact insurer wording/version, separate acceptance for wording-specific thresholds and ambiguous electrical damage, and proof-by-contradiction gates from the plan. The current evaluator checks a satisfying model for typed inputs. |
-| 4 · Export and judge readiness | Evidence passport, provenance, minimum-data QR page, selected-record dossiers, stable same-snapshot PDF check, duplicate-safe local queue, guided UI and responsive tests. | Server-enforced purpose/session/scope approval across every export path, timed offline venue rehearsal, second-device QR and printer checks, audible Soundbox rehearsal, and a measured merchant usability outcome. The technical drawer exposes audit activity; the eval results currently live in a report file. |
+| 2 · Bounded intake | Local printed-English image OCR, PDF text extraction, visible readings with per-field provenance and confidence, editable drafts, manual confirmation, transcript-based Hindi/Kannada examples, and four separate consent purposes with an append-only revision history. | OS-confined parser with capability tests, durable LangGraph interrupt/resume, server restart and consent-revocation tests across that workflow, real audio capture/ASR. Handwriting, full invoice line-item reconciliation and scanned-PDF OCR remain limited. |
+| 3 · Policy and replay | Synthetic rules with citations, integer Z3 evaluator whose payout bound is proved by a counterexample query, abstention on an undecided solver, both rehearsal scenarios and live ledger inputs. | Human review against an exact insurer wording/version, separate acceptance for wording-specific thresholds and ambiguous electrical damage. The current rules are synthetic and the evaluator proves only the stated bound. |
+| 4 · Export and judge readiness | Evidence passport, provenance, minimum-data QR page, selected-record dossiers, stable same-snapshot PDF check, duplicate-safe local queue, guided UI, server-side approval permits bound to session and purpose, a tested clean-start demo script and responsive tests. | Timed offline venue rehearsal, second-device QR and printer checks, audible Soundbox rehearsal, and a measured merchant usability outcome. The technical drawer exposes audit activity; the eval results live in report files. |
 
 **Next agent’s first engineering task.** Start with the quarantine boundary in Slice 2 if preparing for unfamiliar third-party documents. Preserve the current review experience and candidate schema. Acceptance should demonstrate that the parser cannot open the ledger, read policy material, contact the network or submit a dossier, then repeat the unfamiliar-bill test. For a demo-only handover, start instead with the five-act walkthrough on a disposable workspace and record the actual offline completion time.

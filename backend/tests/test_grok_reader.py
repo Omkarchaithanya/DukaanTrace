@@ -4,7 +4,10 @@ import httpx
 import pytest
 
 from backend.app.perception.adapters import DemoVisionExtractor
+from backend.app.perception.external import ProviderGate
 from backend.app.perception.grounding import parse_amount
+
+GRANTED = ProviderGate(enabled=True, recheck=lambda: True)
 
 
 def reader(monkeypatch, handler):
@@ -33,7 +36,7 @@ def test_grounded_wire_and_integer_amount(monkeypatch):
                       "total_quote": "₹18.00", "amount_paise": 900000, "utr_quote": "made up"})
 
     monkeypatch.delenv("BAHI_LLM_MODEL", raising=False)
-    result = reader(monkeypatch, handle).extract("unseen.txt", doc, "unseen")
+    result = reader(monkeypatch, handle).extract("unseen.txt", doc, "unseen", gate=GRANTED)
     assert len(calls) == 1 and result.adapter_label == "GROUNDED_GROK"
     assert result.candidate.supplier_name == "Fern Traders"
     assert result.candidate.item_summary == "Mixed spices" and result.candidate.settlement_utr is None
@@ -48,7 +51,7 @@ def test_grounded_wire_and_integer_amount(monkeypatch):
     ("Total: ₹18.00", None),
 ])
 def test_abstains_on_unsupported_amount(monkeypatch, text, quote):
-    result = reader(monkeypatch, lambda _: reply({"total_quote": quote})).extract("bill.txt", text, "unseen")
+    result = reader(monkeypatch, lambda _: reply({"total_quote": quote})).extract("bill.txt", text, "unseen", gate=GRANTED)
     assert result.candidate.amount_paise is None and "amount_paise" in result.missing_fields
 
 
@@ -57,7 +60,7 @@ def test_abstains_on_unsupported_amount(monkeypatch, text, quote):
     "6bf595fb25165b83659869164467745769bca5381d1400b15ad25bdfcb53c1d1",
 ])
 def test_labelled_sample_bypasses_xai(monkeypatch, digest):
-    result = reader(monkeypatch, lambda _: pytest.fail("fixture called xAI")).extract("renamed.png", "invoice", digest)
+    result = reader(monkeypatch, lambda _: pytest.fail("fixture called xAI")).extract("renamed.png", "invoice", digest, gate=GRANTED)
     assert result.adapter_label == "DEMO_OFFLINE_VISION_FIXTURE"
 
 
@@ -71,8 +74,10 @@ def test_unavailable_keeps_only_printed_fields(monkeypatch, status):
         return httpx.Response(status)
     extractor = reader(monkeypatch, handle)
     if status == "missing-key":
-        monkeypatch.delenv("XAI_API_KEY")
-    result = extractor.extract("diwali.png", "Supplier: Fern Traders\nSubtotal: ₹18.00", "unseen")
+        monkeypatch.delenv("XAI_API_KEY", raising=False)
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    result = extractor.extract("diwali.png", "Supplier: Fern Traders\nSubtotal: ₹18.00", "unseen", gate=GRANTED)
     assert len(calls) == (0 if status == "missing-key" else 1)
     assert result.adapter_label == "GROK_UNAVAILABLE"
     assert result.candidate.supplier_name == "Fern Traders"
@@ -93,3 +98,16 @@ def test_flood_question_about_stock_and_customer():
         return evaluate_policy_z3(stock_paise=100000000, sum_insured_paise=50000000, req=req).verdict
     assert verdict("A customer saw my shop stock flood. What is the hypothetical amount?") == "PARTIAL"
     assert verdict("Is my customer's scooter parked outside covered?") == "ABSTAIN"
+
+
+def test_gemini_and_sarvam_providers_grounded(monkeypatch):
+    monkeypatch.delenv("BAHI_LLM", raising=False)
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    for env_key, expected_label in (("GEMINI_API_KEY", "GROUNDED_GEMINI"), ("SARVAM_API_KEY", "GROUNDED_SARVAM")):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+        monkeypatch.setenv(env_key, "test-key")
+        ext = DemoVisionExtractor(httpx.MockTransport(lambda _req: reply({"total_quote": "₹450.00"})))
+        res = ext.extract("bill.txt", "Amount due ₹450.00", "digest-test-123", gate=GRANTED)
+        assert res.adapter_label == expected_label
+        assert res.candidate.amount_paise == 45000

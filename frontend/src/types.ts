@@ -1,3 +1,17 @@
+export type ConsentPurpose =
+  | 'intake'
+  | 'external_inference'
+  | 'export'
+  | 'queue';
+
+export interface ConsentPurposeState {
+  purpose: ConsentPurpose;
+  label: string;
+  granted: boolean;
+  revision: number;
+  updated_at: string | null;
+}
+
 export interface MerchantProfile {
   merchant_id: string;
   display_name: string;
@@ -9,6 +23,7 @@ export interface MerchantProfile {
   consent_purpose: string;
   consent_version: string;
   consent_updated_at: string;
+  consent_purposes: ConsentPurposeState[];
 }
 
 export interface BahiEntry {
@@ -46,6 +61,14 @@ export interface ChainVerifyResponse {
   label: string;
 }
 
+export interface FieldProvenance {
+  field: 'amount_paise' | 'supplier_name' | 'item_summary' | 'invoice_date' | string;
+  value: string | null;
+  confidence: number;
+  source: 'document' | 'model_quote' | 'demo_fixture' | 'missing';
+  quote: string | null;
+}
+
 export interface PendingCandidate {
   read_method?: string | null;
   read_text?: string | null;
@@ -69,6 +92,9 @@ export interface PendingCandidate {
   missing_fields: string[];
   clarifying_question: string | null;
   duplicate_of_evidence_id: string | null;
+  field_provenance?: FieldProvenance[];
+  model_assisted?: boolean;
+  replayed?: boolean;
 }
 
 export interface SettlementEvent {
@@ -86,6 +112,7 @@ export interface LedgerResponse {
   policy_version: string;
   consent_status: MerchantProfile['consent_status'];
   consent_updated_at: string;
+  consent_purposes: Record<ConsentPurpose, boolean>;
   append_only_triggers: boolean;
   verification_origin: string | null;
   verification_scope: string | null;
@@ -97,7 +124,6 @@ export interface LedgerResponse {
   total_confirmed_stock_formatted: string;
   sum_insured_paise: number;
   sum_insured_formatted: string;
-  approval_token: string;
   chain: ChainVerifyResponse;
   entries: BahiEntry[];
   pending_candidates: PendingCandidate[];
@@ -140,7 +166,41 @@ export interface PolicyEvalResponse {
   missing_facts: string[];
   citations: ClauseCitation[];
   z3_proven: boolean;
+  z3_status?: 'PROVED' | 'NOT_APPLICABLE' | 'UNAVAILABLE';
+  proof_detail?: string;
   disclaimer: string;
+}
+
+export interface DossierManifest {
+  merchant_id: string;
+  purpose: 'export' | 'queue';
+  policy_version: string;
+  merkle_root: string;
+  chain_valid: boolean;
+  stock_paise: number;
+  sum_insured_paise: number;
+  consent_revision: number;
+  consent_updated_at: string;
+  entry_ids: string[];
+  entry_hashes: string[];
+  peril: string;
+  loss_paise: number | null;
+  location_type: string;
+  manifest_hash: string;
+}
+
+export interface DossierPreview {
+  manifest: DossierManifest;
+  manifest_hash: string;
+}
+
+export interface DossierPermit {
+  permit_id: string;
+  manifest_hash: string;
+  purpose: 'export' | 'queue';
+  issued_at: string;
+  expires_at: string;
+  manifest: DossierManifest;
 }
 
 export interface Provenance {

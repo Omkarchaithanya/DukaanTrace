@@ -10,6 +10,14 @@ class StrictSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ConsentPurposeState(StrictSchema):
+    purpose: Literal["intake", "external_inference", "export", "queue"]
+    label: str
+    granted: bool
+    revision: int
+    updated_at: str | None = None
+
+
 class MerchantProfile(StrictSchema):
     merchant_id: str
     display_name: str
@@ -21,10 +29,12 @@ class MerchantProfile(StrictSchema):
     consent_purpose: str
     consent_version: str
     consent_updated_at: str
+    consent_purposes: list[ConsentPurposeState] = Field(default_factory=list)
 
 
 class ConsentUpdateRequest(StrictSchema):
     consent_status: Literal["granted", "revoked"]
+    purpose: Literal["all", "intake", "external_inference", "export", "queue"] = "all"
 
 
 class CandidateFields(StrictSchema):
@@ -36,6 +46,14 @@ class CandidateFields(StrictSchema):
     invoice_date: str | None = None
     settlement_utr: str | None = None
     prior_entry_hash: str | None = None
+
+
+class FieldProvenanceOut(StrictSchema):
+    field: str
+    value: str | None = None
+    confidence: float
+    source: Literal["document", "model_quote", "demo_fixture", "missing"]
+    quote: str | None = None
 
 
 class CandidateReviewResponse(StrictSchema):
@@ -54,6 +72,12 @@ class CandidateReviewResponse(StrictSchema):
     duplicate_of_evidence_id: str | None = None
     replayed: bool = False
     pii_redacted: list[str] = Field(default_factory=list)
+    field_provenance: list[FieldProvenanceOut] = Field(default_factory=list)
+    model_assisted: bool = False
+    confidence_rubric: str = (
+        "Heuristic confidence labels, not calibrated probabilities: document_exact 0.99, "
+        "document_normalised 0.95, model_quote_grounded 0.85, demo_fixture 0.90, missing 0.20."
+    )
 
 
 class ConfirmCandidateRequest(StrictSchema):
@@ -110,6 +134,7 @@ class ChainVerifyResponse(StrictSchema):
     expected_hash: str | None = None
     observed_hash: str | None = None
     corrupted_entry_id: str | None = None
+    evidence_unavailable_entries: list[str] = Field(default_factory=list)
     reason: str
     label: str = "Tamper-evident local demo record (not a legal digital signature)"
 
@@ -130,6 +155,7 @@ class SettlementWebhookResponse(StrictSchema):
     amount_paise: StrictInt
     amount_formatted: str
     replayed: bool
+    verification_mode: str = "sandbox_payload_hash"
     disclaimer: str = "Settlement UTR confirms payment event only — NOT proof of ownership, delivery, or stock on hand."
 
 
@@ -171,13 +197,39 @@ class PolicyEvalResponse(StrictSchema):
     missing_facts: list[str]
     citations: list[ClauseCitation]
     z3_proven: bool
+    z3_status: Literal["PROVED", "NOT_APPLICABLE", "UNAVAILABLE"] = "NOT_APPLICABLE"
+    proof_detail: str = ""
     disclaimer: str = "DEMO — NOT AN INSURANCE DECISION. Hypothetical illustration under synthetic BSUS-DEMO rules."
 
 
-class DossierApproveRequest(StrictSchema):
-    consent_updated_at: str | None = None
+class DossierSelectionRequest(StrictSchema):
+    purpose: Literal["export", "queue"] = "export"
     entry_ids: list[str] | None = None
-    approval_token: str = Field(min_length=64, max_length=64)
-    peril: str = "monsoon_flood"
+    peril: str = Field(default="monsoon_flood", min_length=1, max_length=64)
     loss_paise: StrictInt = Field(default=30_000_000, ge=0)
-    location_type: str = "insured_premises"
+    location_type: str = Field(default="insured_premises", min_length=1, max_length=64)
+
+
+class DossierApproveRequest(DossierSelectionRequest):
+    """Explicit approval gesture over a previously previewed manifest."""
+
+    observed_manifest_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: Literal[True]
+
+
+class DossierExportRequest(StrictSchema):
+    permit_id: str = Field(min_length=8, max_length=64)
+    format: Literal["json", "pdf"] = "json"
+
+
+class DossierQueueRequest(StrictSchema):
+    permit_id: str = Field(min_length=8, max_length=64)
+
+
+class PermitResponse(StrictSchema):
+    permit_id: str
+    manifest_hash: str
+    purpose: Literal["export", "queue"]
+    issued_at: str
+    expires_at: str
+    manifest: dict

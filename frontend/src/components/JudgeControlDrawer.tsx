@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, RotateCcw, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../api';
 
-type Tab = 'home' | 'intake' | 'counterfoil' | 'policy' | 'replay';
+type Tab = 'home' | 'intake' | 'counterfoil' | 'policy' | 'replay' | 'mobile';
 
 interface Props {
   open: boolean;
@@ -13,8 +13,8 @@ interface Props {
 }
 
 export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTamper }: Props) {
-  const dialog=useRef<HTMLDialogElement>(null);
-  const [error,setError]=useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState('');
   const [events, setEvents] = useState<
     Array<{
       audit_id: string;
@@ -30,12 +30,12 @@ export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTampe
   useEffect(() => {
     if (!open) return;
     dialog.current?.showModal();
-    let current=true;setError('');
+    let current = true; setError('');
     void api
       .getAuditEvents(15)
-      .then(res=>{if(current)setEvents(res.events)})
-      .catch(e=>{if(current)setError(e.message)});
-    return ()=>{current=false};
+      .then(res => { if (current) setEvents(res.events) })
+      .catch(e => { if (current) setError(e.message) });
+    return () => { current = false };
   }, [open]);
 
   if (!open) return null;
@@ -70,7 +70,7 @@ export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTampe
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={()=>{onClose();void onReset()}}
+                onClick={() => { onClose(); void onReset() }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#002970] px-3 py-2 font-semibold text-white hover:bg-[#001B44]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -78,7 +78,7 @@ export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTampe
               </button>
               <button
                 type="button"
-                onClick={()=>{onClose();void onTamper()}}
+                onClick={() => { onClose(); void onTamper() }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DC2626]/40 bg-[#FEF2F2] px-3 py-2 font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
               >
                 <ShieldAlert className="h-3.5 w-3.5" />
@@ -115,6 +115,30 @@ export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTampe
             </div>
           </div>
 
+          {/* Hackathon Ground Rules Summary */}
+          <details className="rounded-xl border border-[#DCE8F2] bg-[#F4F8FC] p-3">
+            <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-[#002970]">
+              Hackathon Ground Rules (Theme 4)
+            </summary>
+            <ul className="mt-2 space-y-1.5 text-[11px] leading-snug text-[#10233F]">
+              <li>
+                <strong>1. AI-Removal Test:</strong> Unfamiliar bill OCR + grounded extraction (no-AI baseline 88.9% on 9 held-out bills; optional Grok via <code className="font-mono-tabular">XAI_API_KEY</code>).
+              </li>
+              <li>
+                <strong>2. Size of Prize:</strong> 16.4M Paytm subscription merchants (Q2 FY27) → 1.64M illustrative segment (10% assumption) → 16.4k–49.2k 12–24m capture (1%–3% assumption).
+              </li>
+              <li>
+                <strong>3. Right to Win:</strong> Soundbox closing loop + settlement surge signals + 51.8k field staff + PIBPL broking route (integrations simulated in demo).
+              </li>
+              <li>
+                <strong>4. Regulatory Realism:</strong> IRDAI distribution only via PIBPL (no AI underwriting); DPDP 4-purpose consent + PII redaction enforced live.
+              </li>
+              <li>
+                <strong>5. Smallest Test (30–60d):</strong> 50 vs 50 Bengaluru cluster pilot; <strong>1 metric:</strong> 7-day reviewer-accepted dossier completeness (Target ≥70%, Kill &lt;50%).
+              </li>
+            </ul>
+          </details>
+
           {/* Real Backend Audit Event Trace */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -137,7 +161,7 @@ export function JudgeControlDrawer({ open, onClose, onNavigate, onReset, onTampe
                   >
                     <div className="flex items-center justify-between font-bold text-[#002970]">
                       <span>{ev.action}</span>
-                      <span className={ev.outcome==="blocked"?"bad":"text-[#075d76]"}>{ev.outcome}</span>
+                      <span className={ev.outcome === "blocked" ? "bad" : "text-[#075d76]"}>{ev.outcome}</span>
                     </div>
                     <div className="mt-0.5 text-[#64748B]">
                       {ev.actor_type} • {ev.entity_ref}

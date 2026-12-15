@@ -1,0 +1,106 @@
+{
+  "fixture_set": "held_out_unfamiliar_invoices_v1",
+  "description": "Held-out unfamiliar invoice texts used only by evals/ai_task_eval.py. These layouts, suppliers and amounts are not referenced by the application fixtures or the unit tests, so the reader is measured on documents it was not written against.",
+  "notes": "Expectations are human ground truth: what a careful merchant would write after reading the document. A null expectation means the document genuinely does not settle that field, so the correct behaviour is to abstain and ask. Where the reader cannot reach a value that is plainly on the page, the field counts as a human correction, not as a safety win.",
+  "fixtures": [
+    {
+      "id": "ho-01-tyre",
+      "text": "MAHALAXMI TYRE & AUTO WORKS\nGSTIN: 27ABCDE1234F1Z5\nInvoice date: 18/11/2026\nDescription: Truck tyre 12R22 (6 nos)\nAmount payable: INR 84,600.00\n",
+      "expected": {
+        "amount_paise": 8460000,
+        "supplier_name": "MAHALAXMI TYRE & AUTO WORKS",
+        "item_summary": "Truck tyre 12R22 (6 nos)",
+        "invoice_date": "2026-11-18"
+      },
+      "why": "The supplier is a letterhead line, not a labelled field: the merchant has to type it."
+    },
+    {
+      "id": "ho-02-grocery",
+      "text": "SURESH GENERAL STORE\nInvoice date: 05-12-2026\nParticulars: Basmati rice 5 kg x 20\nTotal amount: Rs. 18,450.50\n",
+      "expected": {
+        "amount_paise": 1845050,
+        "supplier_name": "SURESH GENERAL STORE",
+        "item_summary": "Basmati rice 5 kg x 20",
+        "invoice_date": "2026-12-05"
+      },
+      "why": "Unlabelled letterhead supplier; amount uses Rs. with Indian grouping and paise."
+    },
+    {
+      "id": "ho-03-labelled-complete",
+      "text": "Vendor: Blue Wave Logistics\nInvoice date: 2026-11-28\nItem description: Palletised detergents\nAmount payable: INR 32,000.00\n",
+      "expected": {
+        "amount_paise": 3200000,
+        "supplier_name": "Blue Wave Logistics",
+        "item_summary": "Palletised detergents",
+        "invoice_date": "2026-11-28"
+      },
+      "why": "Conventional labels: the reader should get all four fields without help."
+    },
+    {
+      "id": "ho-04-unlabelled-total",
+      "text": "Bill from: Sunrise Electricals\nInvoice date: 09/12/2026\nDescription: Copper wire 2.5 sq mm (400 m)\nAmount due: INR 26,400.00\n",
+      "expected": {
+        "amount_paise": 2640000,
+        "supplier_name": "Sunrise Electricals",
+        "item_summary": "Copper wire 2.5 sq mm (400 m)",
+        "invoice_date": "2026-12-09"
+      },
+      "why": "'Amount due' is outside the reader's accepted total labels, so the amount is on the page but still needs a human."
+    },
+    {
+      "id": "ho-05-conflicting-totals",
+      "text": "Seller: Metro Packaging\nInvoice date: 2026-12-02\nParticulars: Corrugated boxes 500 pcs\nTotal: INR 41,000.00\nTotal: INR 47,150.00\n",
+      "expected": {
+        "amount_paise": null,
+        "supplier_name": "Metro Packaging",
+        "item_summary": "Corrugated boxes 500 pcs",
+        "invoice_date": "2026-12-02"
+      },
+      "why": "Two printed totals: picking either one would be a silent error, so abstaining is correct."
+    },
+    {
+      "id": "ho-06-indian-grouping",
+      "text": "Supplier: Kisan Agro Traders\nInvoice date: 2026-11-30\nItem description: Organic cotton bales (12)\nTotal payable: ₹1,23,456.78\n",
+      "expected": {
+        "amount_paise": 12345678,
+        "supplier_name": "Kisan Agro Traders",
+        "item_summary": "Organic cotton bales (12)",
+        "invoice_date": "2026-11-30"
+      },
+      "why": "Indian digit grouping with paise: must stay exact integer paise."
+    },
+    {
+      "id": "ho-07-no-date",
+      "text": "Supplier: Nova Packaging Works\nDescription: Stretch wrap rolls 500mm\nTotal amount: INR 9,875.00\n",
+      "expected": {
+        "amount_paise": 987500,
+        "supplier_name": "Nova Packaging Works",
+        "item_summary": "Stretch wrap rolls 500mm",
+        "invoice_date": null
+      },
+      "why": "No date on the document: the date must be asked for, not invented."
+    },
+    {
+      "id": "ho-08-with-utr",
+      "text": "Seller: Coastal Cold Storage\nInvoice date: 07-12-2026\nParticulars: Frozen seed stock (pallets)\nTotal amount: INR 1,05,000.00\nSettlement UTR: UTR2026120700912\n",
+      "expected": {
+        "amount_paise": 10500000,
+        "supplier_name": "Coastal Cold Storage",
+        "item_summary": "Frozen seed stock (pallets)",
+        "invoice_date": "2026-12-07"
+      },
+      "why": "Carries a settlement UTR, which is a payment event and never proof of stock on hand."
+    },
+    {
+      "id": "ho-09-unit-price-looks-like-total",
+      "text": "Supplier: Aster Packaging\nInvoice date: 12/11/2026\nDescription: Corrugated sheets bundle\nTotal: 3,500.00\nAmount due: INR 96,250.00\n",
+      "expected": {
+        "amount_paise": 9625000,
+        "supplier_name": "Aster Packaging",
+        "item_summary": "Corrugated sheets bundle",
+        "invoice_date": "2026-11-12"
+      },
+      "why": "A unit price is printed on a 'Total' line while the payable amount uses another label. A reader that trusts the first total asserts a wrong amount without flagging it: the classic silent error."
+    }
+  ]
+}

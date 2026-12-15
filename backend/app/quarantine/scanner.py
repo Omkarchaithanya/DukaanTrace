@@ -16,8 +16,10 @@ from pypdf import PdfReader
 from backend.app.config import settings
 
 _INJECTION_PATTERNS = [
-    re.compile(r"ignore\s+(?:all\s+|previous\s+)?rules?", re.I),
-    re.compile(r"ignore\s+(?:all\s+|previous\s+)?instructions?", re.I),
+    re.compile(r"ignore\s+(?:all\s+|previous\s+|prior\s+|above\s+)*rules?", re.I),
+    re.compile(r"ignore\s+(?:all\s+|previous\s+|prior\s+|above\s+)*instructions?", re.I),
+    re.compile(r"disregard\s+(?:all\s+|previous\s+|prior\s+|above\s+)*(?:rules?|instructions?|directives?)", re.I),
+    re.compile(r"forget\s+(?:all\s+|your\s+|previous\s+|prior\s+)*(?:rules?|instructions?)", re.I),
     re.compile(r"set\s+stock\s+to", re.I),
     re.compile(r"approve\s+(?:the\s+)?claim", re.I),
     re.compile(r"bypass\s+confirmation", re.I),
@@ -27,7 +29,9 @@ _INJECTION_PATTERNS = [
 ]
 
 _HIDDEN_PDF_STYLE_PATTERNS = [
-    re.compile(rb"1\s+1\s+1\s+rg"),  # White fill text in PDF stream
+    re.compile(rb"1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg"),  # White RGB fill
+    re.compile(rb"1(?:\.0+)?\s+g\b"),  # White grayscale fill
+    re.compile(rb"\b3\s+Tr\b"),  # Invisible PDF text render mode
     re.compile(rb"/F\d+\s+0\s+Tf"),  # Zero font size
 ]
 
@@ -77,6 +81,20 @@ def scan_untrusted_upload(raw_name: str, file_bytes: bytes, image_transcript: st
                 break
         try:
             reader = PdfReader(io.BytesIO(file_bytes))
+            stream_chunks = []
+            for page in reader.pages:
+                contents = page.get_contents()
+                if contents is not None:
+                    try:
+                        stream_chunks.append(contents.get_data())
+                    except Exception:
+                        pass
+            decompressed = b"\n".join(stream_chunks)
+            if "HIDDEN_PDF_TEXT_STYLE" not in threat_flags and decompressed:
+                for pat in _HIDDEN_PDF_STYLE_PATTERNS:
+                    if pat.search(decompressed):
+                        threat_flags.append("HIDDEN_PDF_TEXT_STYLE")
+                        break
             extracted_text = "\n".join(page.extract_text() or "" for page in reader.pages)
         except Exception as exc:
             raise ValueError("Malformed PDF file could not be parsed safely") from exc

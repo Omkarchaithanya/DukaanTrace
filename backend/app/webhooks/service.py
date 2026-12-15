@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hmac
+import hashlib
 import json
+import os
 import sqlite3
 import uuid
 
@@ -16,6 +19,7 @@ def ingest_settlement_webhook(
     *,
     merchant_id: str,
     payload: SettlementWebhookRequest,
+    signature_header: str | None = None,
 ) -> SettlementWebhookResponse:
     validate_paise(payload.amount_paise, allow_zero=False)
     currency = validate_currency(payload.currency)
@@ -38,6 +42,14 @@ def ingest_settlement_webhook(
 
     if payload.payload_hash != payload_hash:
         raise ValueError("Settlement payload hash mismatch")
+
+    secret = os.getenv("BAHI_WEBHOOK_SECRET", "").strip()
+    mode = "sandbox_payload_hash"
+    if secret:
+        expected_sig = hmac.new(secret.encode("utf-8"), canonical_body.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not signature_header or not hmac.compare_digest(signature_header.strip(), expected_sig):
+            raise PermissionError("Invalid or missing webhook HMAC signature")
+        mode = "hmac_sha256"
 
     conn.execute("BEGIN IMMEDIATE")
     require_merchant_consent(conn, merchant_id)
@@ -63,6 +75,7 @@ def ingest_settlement_webhook(
             amount_paise=existing["amount_paise"],
             amount_formatted=format_inr(existing["amount_paise"]),
             replayed=True,
+            verification_mode=mode,
         )
 
     event_id = f"settle_{uuid.uuid4().hex[:12]}"
@@ -101,4 +114,5 @@ def ingest_settlement_webhook(
         amount_paise=payload.amount_paise,
         amount_formatted=format_inr(payload.amount_paise),
         replayed=False,
+        verification_mode=mode,
     )
