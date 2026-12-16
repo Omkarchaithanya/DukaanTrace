@@ -299,6 +299,7 @@ class DemoSpeechTranscriber:
             if not returned and not mentions:
                 continue
             amount = None
+            amount_quote = None
             if len(mentions) == 1:
                 mention = mentions[0]
                 number = mention["number"].replace(",", "")
@@ -309,6 +310,7 @@ class DemoSpeechTranscriber:
                     parsed = int(whole + fraction[:places].ljust(places, "0"))
                     if 0 < parsed <= 9007199254740991:
                         amount = parsed
+                        amount_quote = mention.group(0).strip()
             item = re.sub(r"\s+", " ", clause).strip(" ,") or None
             fields = CandidateFields(entry_type="REVERSAL" if returned else "ADD_STOCK",
                                      amount_paise=amount, item_summary=item)
@@ -317,9 +319,45 @@ class DemoSpeechTranscriber:
                 missing.insert(0, "amount_paise")
             if returned:
                 missing.append("prior_entry_hash")
+            prov = [
+                FieldProvenance("amount_paise", str(amount), 0.85, "document", amount_quote)
+                if amount is not None
+                else missing_field("amount_paise"),
+                missing_field("supplier_name"),
+                FieldProvenance("item_summary", item, 0.90, "document", item)
+                if item
+                else missing_field("item_summary"),
+                missing_field("invoice_date"),
+            ]
+            conf = {p.field: p.confidence for p in prov}
             question = "What was the amount for this entry?" if amount is None else "Which supplier issued this bill?"
-            drafts.append(ExtractionOutput(fields, {}, missing, question, pii, "DEMO_OFFLINE_INDIC_VOICE"))
+            drafts.append(
+                ExtractionOutput(
+                    fields,
+                    conf,
+                    missing,
+                    question,
+                    pii,
+                    "DEMO_OFFLINE_INDIC_VOICE",
+                    field_provenance=prov,
+                )
+            )
         if not drafts:
-            drafts.append(ExtractionOutput(CandidateFields(), {}, ["amount_paise", "supplier_name", "item_summary", "invoice_date"],
-                                           "What amount should be recorded?", pii, "DEMO_OFFLINE_INDIC_VOICE"))
+            prov = [
+                missing_field("amount_paise"),
+                missing_field("supplier_name"),
+                missing_field("item_summary"),
+                missing_field("invoice_date"),
+            ]
+            drafts.append(
+                ExtractionOutput(
+                    CandidateFields(),
+                    {p.field: p.confidence for p in prov},
+                    ["amount_paise", "supplier_name", "item_summary", "invoice_date"],
+                    "What amount should be recorded?",
+                    pii,
+                    "DEMO_OFFLINE_INDIC_VOICE",
+                    field_provenance=prov,
+                )
+            )
         return drafts

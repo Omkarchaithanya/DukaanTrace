@@ -279,3 +279,19 @@ def test_quarantine_allows_white_fill_pdf_and_blocks_invisible_text_mode():
     bad = scan_untrusted_upload("hidden.pdf", invisible_pdf)
     assert bad.passed is False
     assert "HIDDEN_PDF_TEXT_STYLE" in bad.threat_flags
+
+
+def test_voice_intake_returns_field_provenance_and_reading(client: TestClient):
+    res = client.post(
+        "/api/v1/evidence/voice",
+        json={"transcript": "Aaj 5000 rupees ka sugar stock aaya", "locale": "hi-IN"},
+    )
+    assert res.status_code == 200
+    draft = res.json()["drafts"][0]
+    assert draft["candidate"]["amount_paise"] == 500_000
+    assert draft["read_method"] == "Offline voice transcript parser (hi-IN)"
+    assert draft["model_assisted"] is False
+    prov = {row["field"]: row for row in draft["field_provenance"]}
+    assert prov["amount_paise"]["source"] == "document"
+    assert prov["amount_paise"]["quote"] == "5000 rupees"
+    assert prov["supplier_name"]["source"] == "missing"

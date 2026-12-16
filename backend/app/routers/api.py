@@ -591,17 +591,22 @@ def ingest_voice_note(
             now,
         ),
     )
+    redacted_voice, _ = redact_pii(body.transcript)
+    read_method = f"Offline voice transcript parser ({body.locale})"
     conn.execute("INSERT INTO source_documents VALUES (?, ?)", (evidence_id, body.transcript.encode("utf-8")))
+    conn.execute("INSERT INTO evidence_readings VALUES (?, ?, ?)", (evidence_id, read_method, redacted_voice[:32000]))
     out = []
     for d in drafts:
         candidate_id = f"cand_{uuid.uuid4().hex[:12]}"
         review_state = "abstained" if d.missing_fields else "pending"
+        prov_rows = [p.as_dict() for p in d.field_provenance]
         conn.execute(
             """
             INSERT INTO extracted_candidates (
                 candidate_id, evidence_id, merchant_id, candidate_json, confidence_map_json,
-                missing_fields_json, clarifying_question, duplicate_of_evidence_id, review_state, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                missing_fields_json, clarifying_question, duplicate_of_evidence_id, review_state, created_at,
+                field_provenance_json, model_assisted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 candidate_id,
@@ -614,6 +619,8 @@ def ingest_voice_note(
                 None,
                 review_state,
                 now,
+                json.dumps(prov_rows),
+                0,
             ),
         )
         out.append(
@@ -629,6 +636,10 @@ def ingest_voice_note(
                 missing_fields=d.missing_fields,
                 clarifying_question=d.clarifying_question,
                 pii_redacted=d.pii_redacted,
+                read_method=read_method,
+                read_text=redacted_voice[:32000],
+                field_provenance=prov_rows,
+                model_assisted=False,
             ).model_dump()
         )
     conn.commit()
