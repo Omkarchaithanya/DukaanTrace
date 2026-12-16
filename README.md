@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="frontend/public/bahi-mark.svg" width="72" height="72" alt="">
-  <h1>DukaanTrace</h1>
-  <p><strong>A local-first evidence ledger for Indian merchants</strong></p>
+  <img src="docs/banner.jpg" alt="DukaanTrace — A local-first evidence ledger for Indian merchants" width="100%">
   <p><a href="#quickstart">Run locally</a> · <a href="#how-it-works">Architecture in motion</a> · <a href="#follow-one-bill">Judge walkthrough</a> · <a href="docs/demo-script.md">Demo script</a> · <a href="docs/STAGE1_SUBMISSION.md">Stage 1 submission</a> · <a href="docs/CASE_STUDY.md">Case study</a> · <a href="docs/AGENT_HANDOFF.md">Developer guide</a></p>
 </div>
 
@@ -11,11 +9,11 @@ Built for the **Paytm Build for India AI Hackathon · Merchant Business Cover**.
 
 ## What you can do
 
-- **Bring your own bill.** Read a printed English invoice locally, inspect the extracted text and correct the draft before confirming it. Every field carries its source quote and a heuristic confidence label. [See an unfamiliar bill under review](docs/screenshots/unfamiliar-bill-review.png)
-- **Trace a purchase or return.** Inspect the original evidence, verify the entry chain, or cross out a return while preserving the purchase history. [Open the evidence passport](docs/screenshots/passport.png)
-- **Test a loss scenario.** Change the inputs, inspect the synthetic policy clause and see the calculation in integer paise. The payout bound is proved by a counterexample query, and an undecided solver publishes nothing. [See the policy lab](docs/screenshots/policy.png)
-- **Control what leaves the shop.** Grant or revoke each purpose — intake, external inference, export, broker queue — and read the append-only revision history. [See the permissions panel](docs/screenshots/bahi.png)
-- **Hand over the evidence.** Approve an exact snapshot for PDF or JSON export, or send it to the local mock broker queue. The approval is a short-lived permit bound to this browser session and purpose. [See the replay workspace](docs/screenshots/replay.png)
+- **Bring your own bill.** Read a printed English invoice locally, inspect the extracted text and correct the draft before confirming it. Every field carries its source quote and a heuristic confidence label.
+- **Trace a purchase or return.** Inspect the original evidence, verify the entry chain, or cross out a return while preserving the purchase history.
+- **Test a loss scenario.** Change the inputs, inspect the synthetic policy clause and see the calculation in integer paise. The payout bound is proved by a counterexample query, and an undecided solver publishes nothing.
+- **Control what leaves the shop.** Grant or revoke each purpose — intake, external inference, export, broker queue — and read the append-only revision history.
+- **Hand over the evidence.** Approve an exact snapshot for PDF or JSON export, or send it to the local mock broker queue. The approval is a short-lived permit bound to this browser session and purpose.
 
 ## Quickstart
 
