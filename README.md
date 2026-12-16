@@ -1,98 +1,119 @@
 <div align="center">
   <img src="docs/banner.jpg" alt="DukaanTrace — A local-first evidence ledger for Indian merchants" width="100%">
-  <p><a href="#quickstart">Run locally</a> · <a href="#how-it-works">Architecture in motion</a> · <a href="#follow-one-bill">Judge walkthrough</a> · <a href="docs/demo-script.md">Demo script</a> · <a href="docs/STAGE1_SUBMISSION.md">Stage 1 submission</a> · <a href="docs/CASE_STUDY.md">Case study</a> · <a href="docs/AGENT_HANDOFF.md">Developer guide</a></p>
+  <p>
+    <a href="#idea-proposal-paytm-hackathon">Hackathon Pitch (8 Points)</a> ·
+    <a href="#system-architecture">Architecture &amp; Flowchart</a> ·
+    <a href="#quickstart">Run Locally</a> ·
+    <a href="#verification">Verification</a> ·
+    <a href="docs/STAGE1_SUBMISSION.md">Stage 1 One-Pager</a> ·
+    <a href="docs/CASE_STUDY.md">Case Study</a>
+  </p>
 </div>
 
-A payment receipt can tell a shopkeeper when money moved. After a flood, the harder question is **which goods were on the shelves?** DukaanTrace links the original supplier bill, the merchant’s corrections and a verifiable ledger entry. A merchant can then rehearse a loss against the recorded stock and assemble an evidence dossier.
+> **"Evidence before the loss. A clear explanation before the decision."**
+>
+> A payment receipt tells a shopkeeper when money moved. After a flood or fire, the harder question is **which goods were on the shelves?** **DukaanTrace** (codename *Paytm Bahi-Sakshi*) turns merchant-confirmed supplier bills and voice notes into an append-only, SHA-256 hash-chained ledger paired with a deterministic Z3 policy engine and interactive Disaster Replay.
 
-Built for the **Paytm Build for India AI Hackathon · Merchant Business Cover**. The demo runs on one laptop with React, FastAPI, SQLite and Z3.
+---
 
-## What you can do
+## System Architecture
 
-- **Bring your own bill.** Read a printed English invoice locally, inspect the extracted text and correct the draft before confirming it. Every field carries its source quote and a heuristic confidence label.
-- **Trace a purchase or return.** Inspect the original evidence, verify the entry chain, or cross out a return while preserving the purchase history.
-- **Test a loss scenario.** Change the inputs, inspect the synthetic policy clause and see the calculation in integer paise. The payout bound is proved by a counterexample query, and an undecided solver publishes nothing.
-- **Control what leaves the shop.** Grant or revoke each purpose — intake, external inference, export, broker queue — and read the append-only revision history.
-- **Hand over the evidence.** Approve an exact snapshot for PDF or JSON export, or send it to the local mock broker queue. The approval is a short-lived permit bound to this browser session and purpose.
+[![Animated DukaanTrace Architecture Diagram](docs/architecture-flow.svg)](docs/architecture-flow.svg)
+
+### End-to-End Evidence Flowchart
+
+```mermaid
+flowchart LR
+    A["1. Supplier Bill / PDF / Voice"] --> B["2. Quarantine & PII Redactor<br/>(Zero DB/Policy Access)"]
+    B -->|Blocked| X["HTTP 422 · Quarantined"]
+    B -->|Clean| C{"3. Consent Gate<br/>external_inference"}
+    C -->|Off - Default| D["Local OCR / Strict Parser"]
+    C -->|Opt-In| E["Gemini / Grok Grounded Quotes"]
+    D --> F["4. Merchant Review<br/>(Source Quotes + Abstention)"]
+    E --> F
+    F -->|Explicit Merchant Tap| G["5. Single-Writer SQLite Ledger<br/>(Integer Paise + SHA-256 Chain)"]
+    G --> H["6. Z3 Policy Lab &amp; Replay<br/>(UNSAT Proof / Abstain)"]
+    G --> I["7. Counterfoil &amp; 1-Digit Tamper Check"]
+    H --> J["8. 10-Min Permit-Bound Dossier<br/>(PDF / JSON / Mock PIBPL)"]
+    I --> J
+```
+
+---
+
+## Idea Proposal (Paytm Hackathon)
+
+Built for the **Paytm Build for India AI Hackathon** (local prototype on React, TypeScript, FastAPI, SQLite, and `z3-solver`; all Paytm/Soundbox/PIBPL integrations are clearly labelled sandboxes).
+
+### 1. Team and Theme
+- **Team:** `DukaanTrace` (`omkarchaithanya` — full-stack, AI, and security engineering; additional team member details to be finalized before submission).
+- **Theme:** **Theme 4 — Insurance for the Merchant's Business (Merchant Business Cover)**.
+
+### 2. Customer and Problem
+- **Target user:** Small Indian retail merchants (*kiranas*, pharmacies, electronics, textile, and hardware shops) holding insurable stock and counter equipment.
+- **What is broken today:**
+  1. *At policy purchase:* Stock sits in crumpled GST bills, handwritten supplier *parchis*, and WhatsApp photos, so merchants buy a flat ₹5 lakh cover by guesswork. Seasonal surges push stock past cover and trigger the **Average Clause** haircut on partial losses.
+  2. *At claim time:* Merchants cannot produce timestamped pre-loss proof, turning claims into repeated document loops.
+
+### 3. The Idea
+DukaanTrace is a **living shop ledger, not a chatbot**. A merchant uploads a supplier bill or records a vernacular voice note; a quarantined reader extracts candidate fields **with exact document source quotes** and abstains when uncertain; the merchant edits and taps **Confirm**; and a single deterministic writer seals an integer-paise entry into an append-only, SHA-256 hash-chained SQLite ledger that drives a Z3 policy check and Disaster Replay.
+
+**Why AI is core (and measurable):** Removing AI from the unfamiliar-invoice evaluation (`evals/ai_task_eval.py`) drops field accuracy from **94.4% (`0` silent errors)** with Gemini to **88.9% (`1` silent financial error)** on the regex baseline, while keeping arithmetic 100% deterministic in Python/Z3 and human confirmation mandatory.
+
+### 4. Market and Capture
+- **Base channel:** Paytm reports **16.4 million subscription merchants including devices** and **52 million registered merchants** (Q2 FY27 results, 26 Oct 2026).
+- **Addressable subset *(assumption)*:** 10% holding insurable stock/equipment in active servicing hubs → **1.64 million merchants**.
+- **12–24 Month Capture *(assumption scenario, not a forecast)*:** **1%–3% → 16,400–49,200 merchants** on existing insurer-filed commercial shop policies distributed via **Paytm Insurance Broking Private Limited (PIBPL)**, earning permitted IRDAI brokerage commissions.
+
+### 5. Why Paytm
+Only Paytm combines all four pieces of the loop:
+1. **Distribution:** 16.4M subscription merchants and Soundbox counters where daily shop closing happens.
+2. **Payment Truth:** Merchant settlement history signals seasonal GMV/stock surges for timely cover reviews.
+3. **Field Servicing:** 51,832 average sales employees already visiting shops for device onboarding.
+4. **Regulated Broking Route:** **PIBPL** holds a renewed IRDAI broking licence (17 Feb 2026 – 16 Feb 2029).
+
+### 6. Regulatory and Partner Route
+- **Licensed Route:** **Paytm Insurance Broking Private Limited (PIBPL)** distributes existing insurer-filed commercial policies; AI never underwrites, prices, or adjudicates claims.
+- **DPDP Posture:** Purpose-specific opt-in consent (`intake`, `external_inference`, `export`, `queue`) with append-only revision history, PII redaction before external inference, and India-hosted storage requirements.
+- **Honest Status:** **No partnership, licence, or insurer approval has been granted to this team.** Settlement webhooks, Soundbox triggers, and PIBPL broker submissions in the app are labelled local simulators.
+
+### 7. First Pilot (30 to 60 Days)
+- **Design:** Onboard **50 consenting Paytm subscription merchants** in one Bengaluru retail cluster against a **50-merchant control group** using manual document collection (proposed partner test, not yet executed).
+- **Single Primary Metric:** **Reviewer-accepted evidence dossier completeness** within **7 days** of onboarding.
+  - **Target:** `>= 70%`
+  - **Kill / Redesign Threshold:** `< 50%`
+
+### 8. What You Need
+- **People:** 2 full-stack/AI engineers, 1 product/field lead, 1 Paytm merchant-product sponsor, 1 PIBPL/insurer compliance reviewer, and field-servicing executives.
+- **Data & Approvals:** Redacted consented merchant invoices, one approved insurer policy wording PDF (to replace synthetic `BSUS-DEMO-2026.2`), and confirmation of Soundbox / Paytm for Business app hooks.
+
+---
 
 ## Quickstart
 
-From the repository root in **Windows PowerShell**, use Python 3.13 and Node.js 22.12 or newer. Initial dependency installation requires internet access. After installation and build, OCR and the strict label reader work without provider keys. Set XAI_API_KEY in the server environment **and** grant the `external_inference` consent purpose to enable one xAI quote request per eligible bill. That permission is **off by default**; the local reader runs instead and the app states that Grok did not run. BAHI_LLM_MODEL overrides grok-4-fast. Sample images bypass the model.
+From the repository root in **Windows PowerShell** (Python 3.12/3.13 + Node.js 22+):
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install fastapi uvicorn pydantic z3-solver reportlab pypdf python-multipart pytest httpx
+.venv\Scripts\python.exe -m pip install fastapi uvicorn pydantic z3-solver reportlab pypdf python-multipart pytest httpx python-dotenv
 npm --prefix frontend ci
 npm --prefix frontend run build
 .venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8008
 ```
 
-Open the [merchant workspace](http://127.0.0.1:8008/) or [interactive API docs](http://127.0.0.1:8008/docs). On first start, the backend seeds an empty database with the demo shop. For a fresh rehearsal, choose **Judge Controls → Open clean demo**.
+Open **[http://127.0.0.1:8008/](http://127.0.0.1:8008/)** (UI) or **[http://127.0.0.1:8008/docs](http://127.0.0.1:8008/docs)** (OpenAPI).
 
 <details>
-<summary><strong>Frontend development and local configuration</strong></summary>
+<summary><strong>Environment variables &amp; frontend dev mode</strong></summary>
 
-Keep the backend on port 8008 and run `npm --prefix frontend run dev` in a second terminal. Vite serves the [development UI](http://localhost:5173) and proxies API calls to FastAPI. The npm package lives in `frontend/`.
-
-| Setting | When to use it |
-|---|---|
-| `BAHI_DB_PATH` | Give a rehearsal its own persistent SQLite file. Defaults to `data/bahi_sakshi.db`. |
-| `BAHI_API_ORIGIN` | Point the Vite development proxy at a different backend port. |
-| `BAHI_VERIFICATION_ORIGIN` | Set a reachable read-only verification origin for QR scans on another device. |
+- Create `.env` from `.env.example` for optional `GEMINI_API_KEY` (Vision/text extraction when `external_inference` consent is granted), `SARVAM_API_KEY` (Soundbox `bulbul:v3` TTS), or `XAI_API_KEY`.
+- External inference is **off by default** until the merchant grants `external_inference` consent in the UI.
+- For live Vite hot-reload during development, run `npm --prefix frontend run dev` while keeping FastAPI on port `8008`.
 
 </details>
 
-### Your first API call
+---
 
-With the server running, verify the current merchant ledger from a second PowerShell terminal.
-
-```powershell
-$chain = Invoke-RestMethod http://127.0.0.1:8008/api/v1/ledger/verify
-$chain | Select-Object valid, total_entries, merkle_root, corrupted_entry_id
-```
-
-On a fresh seeded shop, expect a valid chain with two entries. The service computes the root from the stored records. The judge’s tamper exercise runs in a separate browser workspace, so a fresh terminal request continues to verify the base shop.
-
-## How it works
-
-[![Animated architecture diagram showing bill intake, merchant confirmation, ledger, policy evaluation, counterfoil verification and dossier approval](docs/architecture-flow.svg)](docs/architecture-flow.svg)
-
-Read across the top row to the first amber card. **Confirm** appends the entry. From there, the ledger feeds two readers: the policy engine rehearses a hypothetical loss, and the counterfoil resolves the source evidence. Their outputs meet at the second amber card, where the merchant chooses what to export. The dashed line is an optional settlement reference. [Open the full-size SVG](docs/architecture-flow.svg) · [Read the backend contracts](docs/AGENT_HANDOFF.md#http-map)
-
-## Follow one bill
-
-Start with an unfamiliar English invoice. Upload it, compare the reading with the original, supply any missing fields and confirm. Then open a clean demo and use the labelled Diwali fixture for this repeatable experiment. Watch the **confirmed stock** column as you go.
-
-| What you do | What the shop records | Confirmed stock |
-|---|---|---:|
-| Open the seeded ledger | ₹5 lakh of illustrative cover. Equipment has its own balance. | ₹6,00,000 |
-| In **Intake**, open **Diwali ₹4L GST Bill** | A candidate with a supplier, items and amount, ready for review. | ₹6,00,000 |
-| Send the ₹4 lakh settlement, then replay it | One payment receipt. The duplicate delivery returns the original receipt. | ₹6,00,000 |
-| Check the fields and confirm the bill once | A new ledger entry linked to the bill digest and the merchant’s confirmation. | ₹10,00,000 |
-| Rehearse a ₹3 lakh flood loss at the insured premises | The synthetic average-clause calculation returns ₹1.5 lakh: ₹3 lakh × ₹5 lakh ÷ ₹10 lakh. | ₹10,00,000 |
-
-Open **Counterfoil** to inspect the evidence passport and verify the chain. Try **Simulate 1-digit tamper** to see which entry fails verification in a disposable copy. The merchant can also approve a PDF or JSON dossier and submit it to the **Mock PIBPL Broker Queue**; the approval is a ten-minute permit bound to the session, the purpose, the selected entries and the consent revision, so any later change invalidates it.
-
-<details>
-<summary><strong>Try a bill the demo has never seen</strong></summary>
-
-Upload a clear printed English PNG or JPEG, or a PDF with selectable text, up to 5 MB. Images use an English OCR worker bundled with the app. Open **What DukaanTrace read** to compare the masked transcription with the proposed fields. Correct the supplier, item, date or amount, then confirm. For a scanned PDF, upload a clear page image. Hindi and Kannada intake currently accepts transcripts.
-
-</details>
-
-> [!NOTE]
-> This is a hackathon sandbox. Policy outputs are hypothetical. Settlement events, Soundbox nudges and broker submissions are simulated. The local hash chain supports integrity checks. Insurance decisions, money movement and legal digital signatures are outside the demo.
-
-## Repository guide
-
-| If you are working on… | Start here |
-|---|---|
-| Merchant UI, judge walkthrough or bill reading | [React and TypeScript screens](frontend/src/components/), [browser OCR worker setup](frontend/src/readBillImage.ts) |
-| HTTP requests, consent and persistence | [FastAPI router](backend/app/routers/api.py), [Pydantic schemas](backend/app/models/schemas.py), [SQLite tables and triggers](backend/app/db.py) |
-| Money, returns and evidence integrity | [Ledger service](backend/app/ledger/service.py), [settlement service](backend/app/webhooks/service.py). Amounts use integer paise. Returns append a linked entry and cannot exceed the original entry’s remaining value. |
-| Rules, abstention and exports | [Synthetic rule catalog](backend/app/policy_z3/rules.py), [Z3 evaluator](backend/app/policy_z3/engine.py), [dossier generation](backend/app/dossier/). Missing facts or unsupported questions can yield an abstention. |
-
-## Verify a change
+## Verification
 
 ```powershell
 .venv\Scripts\python.exe -m pytest backend/tests -q
@@ -101,18 +122,24 @@ Upload a clear printed English PNG or JPEG, or a PDF with selectable text, up to
 npm --prefix frontend run build
 ```
 
-The last recorded backend run passed **83 tests** with one Starlette test-client deprecation warning. The separate evaluation harness recorded **28/28 cases** across financial integrity, document handling, policy trust, intake and consent. The suites overlap. [Case-by-case results](evals/latest_report.json)
+| Check | Result | Scope |
+|---|---|---|
+| **Backend tests (`pytest`)** | **95 passed**, 1 warning | Integer paise, append-only SQLite triggers, quarantine, permits, consent, Z3 counterexample proofs, voice provenance, concurrency. |
+| **Offline adversarial evals (`run_evals.py`)** | **28 / 28 passed** | Crypto/tamper detection, prompt-injection & PII gates, Z3 proofs & abstentions, multimodal/voice slots. |
+| **AI task eval (`ai_task_eval.py`)** | `no_ai`: **88.9%** (1 silent error) · `model_assisted` (Gemini): **94.4%** (**0 silent errors**) | 9 held-out unfamiliar invoices; measures AI lift without fabricating numbers. |
+| **Frontend production build** | **Passed** | TypeScript (`tsc -b`) + Vite bundle. |
 
-`evals/ai_task_eval.py` is the reproducible AI-task measurement: it reads nine held-out unfamiliar invoices and reports field accuracy, silent errors, correction rate, abstention rate and median latency for the **no-AI** path. The model-assisted path is reported as **NOT RUN** when no provider key is configured — no live-provider number is ever invented. [Report](evals/ai_task_report.json)
+---
 
-For browser acceptance, run `node frontend/tests/workspaces.mjs` after building, with Playwright and Chromium available. The harness starts an isolated backend, reads the checked-in unfamiliar invoice fixture through the documented control, exercises a single confirmation, forces a repeat confirmation to prove it is rejected with HTTP 409, verifies the chain, catches a tampered digit, rejects a stale policy response, checks the active mobile tab's `aria-current`, and exercises all five workspaces at six viewport widths. [Browser harness](frontend/tests/workspaces.mjs) · [Engineering handoff](docs/AGENT_HANDOFF.md)
+## Repository Guide
 
-The judge-facing script is [docs/demo-script.md](docs/demo-script.md): every control name, expected figure and recovery step in it is exercised against the current build.
+| Area | Location |
+|---|---|
+| **Frontend UI & OCR** | [frontend/src/components/](frontend/src/components/), [readBillImage.ts](frontend/src/readBillImage.ts) |
+| **Backend API & Consent** | [api.py](backend/app/routers/api.py), [consent.py](backend/app/consent.py), [db.py](backend/app/db.py) |
+| **Ledger, Quarantine & Perception** | [ledger/service.py](backend/app/ledger/service.py), [scanner.py](backend/app/quarantine/scanner.py), [adapters.py](backend/app/perception/adapters.py) |
+| **Z3 Policy Engine & Dossier** | [policy_z3/engine.py](backend/app/policy_z3/engine.py), [dossier/permits.py](backend/app/dossier/permits.py), [dossier/exporter.py](backend/app/dossier/exporter.py) |
+| **Docs & Engineering Invariants** | [AGENTS.md](AGENTS.md), [architecture.md](docs/architecture.md), [STAGE1_SUBMISSION.md](docs/STAGE1_SUBMISSION.md), [CASE_STUDY.md](docs/CASE_STUDY.md) |
 
-## Contributing and roadmap
-
-Start with the [engineering invariants](AGENTS.md). For a change to money, ingestion or exports, include the input, the expected ledger effect and a reproducible check. For an interface change, include desktop and phone screenshots and exercise the affected step in the judge walkthrough. Use synthetic bills in contributions to keep merchant data private.
-
-The next engineering milestones are OS-level isolation for the document parser, durable pause/resume for invoice review, and human review of insurer wording before any wording is published. Purpose-specific consent, server-side approval permits and a proved policy invariant are already implemented. Today’s scanner runs inside FastAPI, and the policy lab uses a versioned synthetic rule set. [Delivery plan](implementation_plan.md) · [Completed work and open gates](docs/AGENT_HANDOFF.md)
-
-**License status.** The repository currently has no project-level license file.
+> [!NOTE]
+> **Hackathon Prototype Notice:** DukaanTrace is not Paytm production software, not an insurer, and does not move money, issue quotes, or settle claims. Settlement webhooks, Soundbox triggers, and PIBPL queue submissions are local simulators, and the SHA-256 hash chain is a tamper-evident local demo record rather than a legal digital signature.
