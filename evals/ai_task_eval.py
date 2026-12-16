@@ -124,9 +124,13 @@ def _make_client(tmp_db: Path):
 def _provider_configured() -> tuple[bool, str]:
     if os.getenv("BAHI_LLM", "live").lower() == "off":
         return False, "BAHI_LLM=off disables third-party inference."
-    if not os.getenv("XAI_API_KEY"):
-        return False, "XAI_API_KEY is not set; no provider is configured."
-    return True, "xAI provider configured through XAI_API_KEY."
+    if os.getenv("XAI_API_KEY"):
+        return True, "xAI provider configured through XAI_API_KEY."
+    if os.getenv("GEMINI_API_KEY"):
+        return True, "Gemini provider configured through GEMINI_API_KEY."
+    if os.getenv("SARVAM_API_KEY"):
+        return True, "Sarvam provider configured through SARVAM_API_KEY."
+    return False, "No external provider key (XAI_API_KEY / GEMINI_API_KEY / SARVAM_API_KEY) is set."
 
 
 def run_mode(fixtures: list[dict], mode: str, tmp_db: Path) -> dict:
@@ -138,14 +142,15 @@ def run_mode(fixtures: list[dict], mode: str, tmp_db: Path) -> dict:
             "reason": provider_reason,
             "metrics": None,
             "per_fixture": [],
-            "provider": "xAI (not run)",
+            "provider": "none (not run)",
         }
 
     previous_llm = os.environ.get("BAHI_LLM")
-    previous_key = os.environ.get("XAI_API_KEY")
+    previous_keys = {k: os.environ.get(k) for k in ("XAI_API_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY")}
     if mode == "no_ai":
         os.environ["BAHI_LLM"] = "off"
-        os.environ.pop("XAI_API_KEY", None)
+        for k in previous_keys:
+            os.environ.pop(k, None)
     else:
         os.environ["BAHI_LLM"] = "live"
 
@@ -213,8 +218,9 @@ def run_mode(fixtures: list[dict], mode: str, tmp_db: Path) -> dict:
             os.environ.pop("BAHI_LLM", None)
         else:
             os.environ["BAHI_LLM"] = previous_llm
-        if previous_key is not None:
-            os.environ["XAI_API_KEY"] = previous_key
+        for k, val in previous_keys.items():
+            if val is not None:
+                os.environ[k] = val
 
     metrics = compute_metrics(outcomes)
     return {

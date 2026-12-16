@@ -311,7 +311,18 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
     }
   }
 
-  // Derive honest workflow stages from real state
+  // Determine which trace step is currently active
+  const latestSealedEntry = confirmed ? confirmedEntries[confirmed] ?? Object.values(confirmedEntries).at(-1) ?? null : null;
+  const traceEvidenceDone = Boolean(activeCandidate || latestSealedEntry) && !lastBlockedReason;
+  const traceActiveStep = latestSealedEntry
+    ? 3
+    : activeCandidate
+    ? 2
+    : lastBlockedReason || uploading
+    ? 1
+    : 0;
+
+  // Derive honest workflow stages from real state (only steps that actually ran)
   const stages: Array<{ title: string; state: StageState; detail: string }> = [
     {
       title: '1. Document Quarantine',
@@ -319,35 +330,45 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
         ? 'running'
         : lastBlockedReason
         ? lastBlockedReason.includes('Quarantined') ? 'blocked' : 'failed'
-        : activeCandidate
+        : activeCandidate || latestSealedEntry
         ? 'completed'
         : 'waiting',
       detail: activeCandidate?.evidence_id.startsWith('ev_voice_') ? 'Text sandbox parser. No uploaded file to scan.' : lastBlockedReason
         ? lastBlockedReason
         : activeCandidate
         ? `Passed quarantine scan (${activeCandidate.safe_filename}, zero DB/policy access).`
+        : latestSealedEntry
+        ? 'Passed quarantine scan before sealing.'
         : 'Upload a file or run a demo bill to trigger quarantine scan.',
     },
     {
-      title: '2. AI Evidence Extraction',
+      title: '2. Extraction & Reading',
       state: uploading
-        ? 'waiting'
+        ? 'running'
         : lastBlockedReason
         ? 'waiting'
-        : activeCandidate
+        : activeCandidate || latestSealedEntry
         ? 'completed'
         : 'waiting',
       detail: activeCandidate
-        ? `Reading method: ${activeCandidate.read_method ?? "Transcript draft"}. Review before confirming.`
+        ? activeCandidate.model_assisted
+          ? `Model-assisted (${activeCandidate.read_method ?? 'external model'}). Review every field before confirming.`
+          : activeCandidate.read_method === 'Preset demo sample'
+          ? 'Preset demo sample (not OCR or external AI). Review before confirming.'
+          : activeCandidate.evidence_id.startsWith('ev_voice_')
+          ? 'Offline voice transcript parser (external AI not run).'
+          : `Local reader (${activeCandidate.read_method ?? 'local OCR'}, external AI not run). Review before confirming.`
+        : latestSealedEntry
+        ? 'Extraction reviewed and confirmed by merchant.'
         : 'Awaiting quarantined document text/image.',
     },
     {
-      title: '3. Candidate Validation',
+      title: '3. Duplicate & Field Check',
       state: lastBlockedReason
         ? 'waiting'
         : activeCandidate?.review_state === 'abstained'
         ? 'abstained'
-        : activeCandidate
+        : activeCandidate || latestSealedEntry
         ? 'completed'
         : 'waiting',
       detail:
@@ -355,16 +376,18 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
           ? activeCandidate.clarifying_question || 'Abstained due to missing/low-confidence field.'
           : activeCandidate?.duplicate_of_evidence_id
           ? `Duplicate digest warning: matches ${activeCandidate.duplicate_of_evidence_id}.`
-          : activeCandidate
-          ? 'All required candidate fields populated.'
+          : activeCandidate || latestSealedEntry
+          ? 'SHA-256 digest checked; required fields verified.'
           : 'Checks missing fields and duplicate SHA-256 digests.',
     },
     {
-      title: '4. Settlement Reconciliation',
+      title: '4. Settlement Reference (Sandbox)',
       state: settlement ? 'completed' : 'waiting',
       detail: settlement
-        ? `Matched ${settlement.status} event ${settlement.utr} (payment event only ≠ ownership).`
-        : `${ledger.settlements.length} sandbox settlement event(s) available.`,
+        ? `Matched simulated ${settlement.status} event ${settlement.utr} (payment event only ≠ ownership).`
+        : activeCandidate?.candidate.settlement_utr
+        ? `UTR ${activeCandidate.candidate.settlement_utr} noted on candidate (simulated sandbox).`
+        : 'Not run / unlinked (simulated Paytm settlement adapter).',
     },
     {
       title: '5. Merchant Confirmation',
@@ -399,7 +422,100 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
   const sealed = Object.entries(confirmedEntries).filter(([id]) => !pendingIds.has(id));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Focused Evidence Action Trace bar: visible at a glance on desktop and mobile */}
+      <nav
+        aria-label="Evidence Action Trace"
+        className="rounded-2xl border border-[#DCE8F2] bg-white p-3.5 shadow-sm"
+      >
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-[#002970]">Evidence Action Trace</span>
+          <span className="text-[11px] text-[#64748B]">
+            {ledger.consent_purposes.external_inference
+              ? 'External inference: granted (optional)'
+              : 'External inference: off (local-only)'}
+          </span>
+        </div>
+        <ol className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {[
+            {
+              step: '1. Evidence',
+              status: lastBlockedReason
+                ? 'Blocked'
+                : uploading
+                ? 'Scanning'
+                : traceEvidenceDone
+                ? activeCandidate?.safe_filename ?? `Counterfoil #${latestSealedEntry?.seq_no}`
+                : 'Waiting',
+              tone: lastBlockedReason
+                ? 'border-[#DC2626]/40 bg-[#FEF2F2] text-[#991B1B]'
+                : traceEvidenceDone
+                ? 'border-[#059669]/40 bg-[#ECFDF5] text-[#065F46]'
+                : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#475569]',
+            },
+            {
+              step: '2. Checks & Proposal',
+              status: lastBlockedReason
+                ? 'Stopped'
+                : activeCandidate
+                ? activeCandidate.model_assisted
+                  ? 'Model-assisted'
+                  : activeCandidate.read_method === 'Preset demo sample'
+                  ? 'Preset sample'
+                  : activeCandidate.evidence_id.startsWith('ev_voice_')
+                  ? 'Voice parser (local)'
+                  : 'Local reader'
+                : latestSealedEntry
+                ? 'Checked'
+                : 'Not run',
+              tone: lastBlockedReason
+                ? 'border-[#DC2626]/40 bg-[#FEF2F2] text-[#991B1B]'
+                : activeCandidate || latestSealedEntry
+                ? 'border-[#007BC4]/40 bg-[#E8F7FF] text-[#002970]'
+                : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#475569]',
+            },
+            {
+              step: '3. Merchant Review',
+              status: latestSealedEntry
+                ? 'Confirmed'
+                : activeCandidate
+                ? activeCandidate.missing_fields.length > 0 || activeCandidate.review_state === 'abstained'
+                  ? 'Needs review'
+                  : 'Ready for tap'
+                : 'Waiting',
+              tone: latestSealedEntry
+                ? 'border-[#059669]/40 bg-[#ECFDF5] text-[#065F46]'
+                : activeCandidate?.missing_fields.length || activeCandidate?.review_state === 'abstained'
+                ? 'border-[#D97706]/50 bg-[#FFFBEB] text-[#92400E]'
+                : activeCandidate
+                ? 'border-[#007BC4]/50 bg-[#E8F7FF] text-[#002970]'
+                : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#475569]',
+            },
+            {
+              step: '4. Ledger Record',
+              status: latestSealedEntry
+                ? `Sealed #${latestSealedEntry.seq_no} · ${ledger.chain.valid ? 'Verified' : 'Check failed'}`
+                : `${ledger.entries.length} sealed · ${ledger.chain.valid ? 'Chain verified' : 'Check failed'}`,
+              tone: latestSealedEntry
+                ? ledger.chain.valid
+                  ? 'border-[#059669]/50 bg-[#ECFDF5] text-[#065F46]'
+                  : 'border-[#DC2626]/50 bg-[#FEF2F2] text-[#991B1B]'
+                : 'border-[#DCE8F2] bg-[#F8FBFE] text-[#475569]',
+            },
+          ].map((item, idx) => (
+            <li
+              key={item.step}
+              aria-current={traceActiveStep === idx ? 'step' : undefined}
+              className={`rounded-xl border px-3 py-2 text-[11px] ${item.tone} ${
+                traceActiveStep === idx ? 'ring-1 ring-[#007BC4]/40' : ''
+              }`}
+            >
+              <div className="font-bold">{item.step}</div>
+              <div className="mt-0.5 truncate font-medium">{item.status}</div>
+            </li>
+          ))}
+        </ol>
+      </nav>
       {lastBlockedReason && (
         <div
           role="alert"
@@ -704,6 +820,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
                     <SealedCandidateCard
                       key={c.candidate_id}
                       entry={justConfirmed}
+                      chain={ledger.chain}
                       onOpen={onOpenCounterfoil}
                     />
                   );
@@ -779,53 +896,104 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
                       </details>
                     )}
 
-                    <div className="space-y-1.5 rounded-lg bg-white p-2.5">
-                      <div>
-                        <span className="text-[10px] text-[#64748B]">Party / Supplier</span>
-                        {isEditing || !c.candidate.supplier_name ? (
-                          <input
-                            aria-label="Supplier name"
-                            type="text"
-                            value={manualSuppliers[c.candidate_id] ?? c.candidate.supplier_name ?? ''}
-                            onChange={(e) =>
-                              setManualSuppliers((p) => ({ ...p, [c.candidate_id]: e.target.value }))
-                            }
-                            className="mt-0.5 w-full rounded border border-[#DCE8F2] px-2 py-1 text-xs"
-                          />
-                        ) : (
-                          <div className="font-semibold text-[#10233F]">{manualSuppliers[c.candidate_id] || c.candidate.supplier_name || 'Missing'}</div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-[#64748B]">
-                          Candidate amount (₹) {c.confidence_map.amount_paise !== undefined && `· confidence ${Math.round(c.confidence_map.amount_paise*100)}%`}
-                        </span>
-                        <input
-                          type="number" aria-label="Invoice total in rupees"
-                          step="0.01" min="0.01"
-                          placeholder={
-                            c.candidate.amount_paise ? decimalRupees(c.candidate.amount_paise) : 'Enter ₹ amount'
-                          }
-                          value={
-                            manualAmounts[c.candidate_id] ??
-                            (c.candidate.amount_paise ? decimalRupees(c.candidate.amount_paise) : '')
-                          }
-                          onChange={(e) =>
-                            setManualAmounts((p) => ({ ...p, [c.candidate_id]: e.target.value }))
-                          }
-                          className="mt-0.5 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-2.5 py-1.5 font-mono-tabular text-xs font-bold"
-                        />
-                      </div>
-                      <label className="candidate-field">Item description<input value={items[c.candidate_id] ?? c.candidate.item_summary ?? ''} onChange={e=>setItems({...items,[c.candidate_id]:e.target.value})}/></label>
-                      <label className="candidate-field">Invoice date<input type="date" value={dates[c.candidate_id] ?? c.candidate.invoice_date ?? ''} onChange={e=>setDates({...dates,[c.candidate_id]:e.target.value})}/></label>
-                      {['REVERSAL','CORRECTION'].includes(c.candidate.entry_type) && <label className="candidate-field">Entry to cross out<select value={prior[c.candidate_id]??''} onChange={e=>setPrior({...prior,[c.candidate_id]:e.target.value})}><option value="">Select prior record</option>{ledger.entries.map(e=><option key={e.entry_id} value={e.entry_hash}>#{e.seq_no} {e.supplier_name} · {e.amount_formatted}</option>)}</select></label>}
-                      {c.missing_fields.length>0 && <p>Review requested · {c.missing_fields.join(', ')}</p>}
-                      {c.candidate.settlement_utr && (
-                        <div className="rounded bg-[#E8F7FF] px-2 py-1 text-[10px] font-semibold text-[#002970]">
-                          UTR: {c.candidate.settlement_utr} (payment event ≠ ownership)
+                    {(() => {
+                      const renderFieldSource = (fieldName: string) => {
+                        const row = c.field_provenance?.find((p) => p.field === fieldName);
+                        const needsReview = c.missing_fields.includes(fieldName) || row?.source === 'missing';
+                        if (needsReview) {
+                          return (
+                            <span className="ml-1.5 inline-flex items-center rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-bold text-[#92400E]">
+                              Needs review
+                            </span>
+                          );
+                        }
+                        if (row) {
+                          return (
+                            <span className="ml-1.5 text-[10px] font-medium text-[#475569]">
+                              · {row.source} ({Math.round(row.confidence * 100)}%)
+                              {row.quote ? ` — “${row.quote.slice(0, 48)}${row.quote.length > 48 ? '…' : ''}”` : ''}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="ml-1.5 text-[10px] text-[#64748B]">
+                            · Source location unavailable
+                          </span>
+                        );
+                      };
+                      return (
+                        <div className="space-y-2 rounded-lg bg-white p-2.5">
+                          <div>
+                            <label htmlFor={`supplier-${c.candidate_id}`} className="block text-[10px] text-[#64748B]">
+                              Party / Supplier{renderFieldSource('supplier_name')}
+                            </label>
+                            {isEditing || !c.candidate.supplier_name ? (
+                              <input
+                                id={`supplier-${c.candidate_id}`}
+                                aria-label="Supplier name"
+                                aria-invalid={c.missing_fields.includes('supplier_name')}
+                                type="text"
+                                value={manualSuppliers[c.candidate_id] ?? c.candidate.supplier_name ?? ''}
+                                onChange={(e) =>
+                                  setManualSuppliers((p) => ({ ...p, [c.candidate_id]: e.target.value }))
+                                }
+                                className="mt-0.5 w-full rounded border border-[#DCE8F2] px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4]"
+                              />
+                            ) : (
+                              <div className="font-semibold text-[#10233F]">{manualSuppliers[c.candidate_id] || c.candidate.supplier_name || 'Missing'}</div>
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor={`amount-${c.candidate_id}`} className="block text-[10px] text-[#64748B]">
+                              Candidate amount (₹){renderFieldSource('amount_paise')}
+                            </label>
+                            <input
+                              id={`amount-${c.candidate_id}`}
+                              type="number" aria-label="Invoice total in rupees"
+                              aria-invalid={c.missing_fields.includes('amount_paise')}
+                              step="0.01" min="0.01"
+                              placeholder={
+                                c.candidate.amount_paise ? decimalRupees(c.candidate.amount_paise) : 'Enter ₹ amount'
+                              }
+                              value={
+                                manualAmounts[c.candidate_id] ??
+                                (c.candidate.amount_paise ? decimalRupees(c.candidate.amount_paise) : '')
+                              }
+                              onChange={(e) =>
+                                setManualAmounts((p) => ({ ...p, [c.candidate_id]: e.target.value }))
+                              }
+                              className="mt-0.5 w-full rounded-lg border border-[#DCE8F2] bg-[#F4F8FC] px-2.5 py-1.5 font-mono-tabular text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4]"
+                            />
+                          </div>
+                          <label className="candidate-field">
+                            <span>Item description{renderFieldSource('item_summary')}</span>
+                            <input
+                              aria-invalid={c.missing_fields.includes('item_summary')}
+                              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4]"
+                              value={items[c.candidate_id] ?? c.candidate.item_summary ?? ''}
+                              onChange={e=>setItems({...items,[c.candidate_id]:e.target.value})}
+                            />
+                          </label>
+                          <label className="candidate-field">
+                            <span>Invoice date{renderFieldSource('invoice_date')}</span>
+                            <input
+                              type="date"
+                              aria-invalid={c.missing_fields.includes('invoice_date')}
+                              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4]"
+                              value={dates[c.candidate_id] ?? c.candidate.invoice_date ?? ''}
+                              onChange={e=>setDates({...dates,[c.candidate_id]:e.target.value})}
+                            />
+                          </label>
+                          {['REVERSAL','CORRECTION'].includes(c.candidate.entry_type) && <label className="candidate-field">Entry to cross out<select className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4]" value={prior[c.candidate_id]??''} onChange={e=>setPrior({...prior,[c.candidate_id]:e.target.value})}><option value="">Select prior record</option>{ledger.entries.map(e=><option key={e.entry_id} value={e.entry_hash}>#{e.seq_no} {e.supplier_name} · {e.amount_formatted}</option>)}</select></label>}
+                          {c.missing_fields.length>0 && <p role="status" className="text-[11px] font-semibold text-[#92400E]">Review requested · {c.missing_fields.join(', ')}</p>}
+                          {c.candidate.settlement_utr && (
+                            <div className="rounded bg-[#E8F7FF] px-2 py-1 text-[10px] font-semibold text-[#002970]">
+                              Simulated UTR: {c.candidate.settlement_utr} (payment event ≠ ownership)
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     <button
                       type="button"
@@ -843,6 +1011,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
                 <SealedCandidateCard
                   key={candidateId}
                   entry={entry}
+                  chain={ledger.chain}
                   onOpen={onOpenCounterfoil}
                 />
               ))}
@@ -893,27 +1062,47 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
 
 function SealedCandidateCard({
   entry,
+  chain,
   onOpen,
 }: {
   entry: BahiEntry;
+  chain?: LedgerResponse['chain'];
   onOpen?: (entryId: string) => void;
 }) {
   return (
     <div
       role="status"
+      aria-live="polite"
       className="space-y-2 rounded-xl border border-[#059669]/40 bg-[#ECFDF5] p-3.5 text-xs"
     >
-      <div className="flex items-center gap-1.5 font-bold text-[#065F46]">
-        <CheckCircle2 className="h-4 w-4" /> Confirmed · counterfoil #{entry.seq_no}
+      <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#065F46]">
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="h-4 w-4" /> Confirmed · counterfoil #{entry.seq_no}
+        </span>
+        {chain && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              chain.valid ? 'bg-white text-[#059669]' : 'bg-[#FEF2F2] text-[#DC2626]'
+            }`}
+          >
+            {chain.valid ? 'Chain verified' : 'Verification failed'}
+          </span>
+        )}
       </div>
       <div className="text-[#065F46]">
         {entry.supplier_name} · {entry.item_summary} ·{' '}
         <strong>{entry.amount_formatted}</strong>
       </div>
       <div className="text-[10px] text-[#047857]">
-        Sealed {new Date(entry.created_at).toLocaleString()} · hash{' '}
-        <code>{entry.entry_hash.slice(0, 16)}…</code>
+        Sealed {new Date(entry.created_at).toLocaleString()} · entry{' '}
+        <code>{entry.entry_hash.slice(0, 16)}…</code> · merkle{' '}
+        <code>{entry.merkle_root.slice(0, 12)}…</code>
       </div>
+      {chain && (
+        <div className="text-[10px] text-[#047857]">
+          {chain.label}: {chain.reason}
+        </div>
+      )}
       <p className="text-[10px] text-[#047857]">
         This candidate is closed and cannot be confirmed again. A correction must
         append a reversal; the original record is never edited.
@@ -921,7 +1110,7 @@ function SealedCandidateCard({
       {onOpen && (
         <button
           type="button"
-          className="text-action"
+          className="text-action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4] rounded"
           onClick={() => onOpen(entry.entry_id)}
         >
           Open sealed counterfoil →

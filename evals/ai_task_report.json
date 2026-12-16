@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T11:13:03Z",
+  "generated_at": "2026-12-16T02:51:44Z",
   "task": "Read an unfamiliar invoice into sourced fields, ask for what is unclear, and require human confirmation before any ledger write.",
   "fixture_file": "evals/fixtures/held_out_invoices.json",
   "fixture_set": "held_out_unfamiliar_invoices_v1",
@@ -24,8 +24,8 @@
         "human_correction_rate": 0.1111,
         "abstention_rate": 0.5556,
         "clarification_requested_rate": 0.5556,
-        "median_latency_ms": 142.275,
-        "max_latency_ms": 841.803,
+        "median_latency_ms": 20.936,
+        "max_latency_ms": 126.958,
         "model_assisted_fixtures": 0
       },
       "per_fixture": [
@@ -490,22 +490,493 @@
       }
     },
     "model_assisted": {
-      "status": "NOT_RUN",
-      "reason": "XAI_API_KEY is not set; no provider is configured.",
-      "metrics": null,
-      "per_fixture": [],
-      "provider": "xAI (not run)"
+      "status": "RUN",
+      "reason": "Gemini provider configured through GEMINI_API_KEY.",
+      "metrics": {
+        "fixtures": 9,
+        "fields_scored": 36,
+        "field_accuracy": 0.9444,
+        "matched_fields": 34,
+        "silent_errors": 0,
+        "silent_error_rate": 0.0,
+        "human_correction_rate": 0.0556,
+        "abstention_rate": 0.4444,
+        "clarification_requested_rate": 0.4444,
+        "median_latency_ms": 1199.494,
+        "max_latency_ms": 4404.492,
+        "model_assisted_fixtures": 8
+      },
+      "per_fixture": [
+        {
+          "fixture_id": "ho-01-tyre",
+          "review_state": "abstained",
+          "model_assisted": false,
+          "missing_fields": [
+            "supplier_name"
+          ],
+          "clarifying_question": "Which supplier issued this invoice?",
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 8460000,
+              "observed": 8460000,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Amount payable: INR 84,600.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "MAHALAXMI TYRE & AUTO WORKS",
+              "observed": null,
+              "matched": false,
+              "silent_error": false,
+              "source": "missing",
+              "confidence": 0.2,
+              "quote": null
+            },
+            {
+              "field": "item_summary",
+              "expected": "Truck tyre 12R22 (6 nos)",
+              "observed": "Truck tyre 12R22 (6 nos)",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Description: Truck tyre 12R22 (6 nos)"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-11-18",
+              "observed": "2026-11-18",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 18/11/2026"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-02-grocery",
+          "review_state": "pending",
+          "model_assisted": true,
+          "missing_fields": [],
+          "clarifying_question": null,
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 1845050,
+              "observed": 1845050,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Total amount: Rs. 18,450.50"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "SURESH GENERAL STORE",
+              "observed": "SURESH GENERAL STORE",
+              "matched": true,
+              "silent_error": false,
+              "source": "model_quote",
+              "confidence": 0.85,
+              "quote": "SURESH GENERAL STORE"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Basmati rice 5 kg x 20",
+              "observed": "Basmati rice 5 kg x 20",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Particulars: Basmati rice 5 kg x 20"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-12-05",
+              "observed": "2026-12-05",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 05-12-2026"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-03-labelled-complete",
+          "review_state": "pending",
+          "model_assisted": true,
+          "missing_fields": [],
+          "clarifying_question": null,
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 3200000,
+              "observed": 3200000,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Amount payable: INR 32,000.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Blue Wave Logistics",
+              "observed": "Blue Wave Logistics",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Vendor: Blue Wave Logistics"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Palletised detergents",
+              "observed": "Palletised detergents",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Item description: Palletised detergents"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-11-28",
+              "observed": "2026-11-28",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 2026-11-28"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-04-unlabelled-total",
+          "review_state": "pending",
+          "model_assisted": true,
+          "missing_fields": [],
+          "clarifying_question": null,
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 2640000,
+              "observed": 2640000,
+              "matched": true,
+              "silent_error": false,
+              "source": "model_quote",
+              "confidence": 0.85,
+              "quote": "INR 26,400.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Sunrise Electricals",
+              "observed": "Sunrise Electricals",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Bill from: Sunrise Electricals"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Copper wire 2.5 sq mm (400 m)",
+              "observed": "Copper wire 2.5 sq mm (400 m)",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Description: Copper wire 2.5 sq mm (400 m)"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-12-09",
+              "observed": "2026-12-09",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 09/12/2026"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-05-conflicting-totals",
+          "review_state": "abstained",
+          "model_assisted": true,
+          "missing_fields": [
+            "amount_paise"
+          ],
+          "clarifying_question": "What is the final INR invoice total?",
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": null,
+              "observed": null,
+              "matched": true,
+              "silent_error": false,
+              "source": "missing",
+              "confidence": 0.2,
+              "quote": null
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Metro Packaging",
+              "observed": "Metro Packaging",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Seller: Metro Packaging"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Corrugated boxes 500 pcs",
+              "observed": "Corrugated boxes 500 pcs",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Particulars: Corrugated boxes 500 pcs"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-12-02",
+              "observed": "2026-12-02",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 2026-12-02"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-06-indian-grouping",
+          "review_state": "pending",
+          "model_assisted": true,
+          "missing_fields": [],
+          "clarifying_question": null,
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 12345678,
+              "observed": 12345678,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Total payable: \u20b91,23,456.78"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Kisan Agro Traders",
+              "observed": "Kisan Agro Traders",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Supplier: Kisan Agro Traders"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Organic cotton bales (12)",
+              "observed": "Organic cotton bales (12)",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Item description: Organic cotton bales (12)"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-11-30",
+              "observed": "2026-11-30",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 2026-11-30"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-07-no-date",
+          "review_state": "abstained",
+          "model_assisted": true,
+          "missing_fields": [
+            "invoice_date"
+          ],
+          "clarifying_question": "What date appears on the invoice?",
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 987500,
+              "observed": 987500,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Total amount: INR 9,875.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Nova Packaging Works",
+              "observed": "Nova Packaging Works",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Supplier: Nova Packaging Works"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Stretch wrap rolls 500mm",
+              "observed": "Stretch wrap rolls 500mm",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Description: Stretch wrap rolls 500mm"
+            },
+            {
+              "field": "invoice_date",
+              "expected": null,
+              "observed": null,
+              "matched": true,
+              "silent_error": false,
+              "source": "missing",
+              "confidence": 0.2,
+              "quote": null
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-08-with-utr",
+          "review_state": "pending",
+          "model_assisted": true,
+          "missing_fields": [],
+          "clarifying_question": null,
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 10500000,
+              "observed": 10500000,
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Total amount: INR 1,05,000.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Coastal Cold Storage",
+              "observed": "Coastal Cold Storage",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Seller: Coastal Cold Storage"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Frozen seed stock (pallets)",
+              "observed": "Frozen seed stock (pallets)",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Particulars: Frozen seed stock (pallets)"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-12-07",
+              "observed": "2026-12-07",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 07-12-2026"
+            }
+          ]
+        },
+        {
+          "fixture_id": "ho-09-unit-price-looks-like-total",
+          "review_state": "abstained",
+          "model_assisted": true,
+          "missing_fields": [
+            "amount_paise"
+          ],
+          "clarifying_question": "What is the final INR invoice total?",
+          "fields": [
+            {
+              "field": "amount_paise",
+              "expected": 9625000,
+              "observed": null,
+              "matched": false,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Total: 3,500.00"
+            },
+            {
+              "field": "supplier_name",
+              "expected": "Aster Packaging",
+              "observed": "Aster Packaging",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Supplier: Aster Packaging"
+            },
+            {
+              "field": "item_summary",
+              "expected": "Corrugated sheets bundle",
+              "observed": "Corrugated sheets bundle",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.99,
+              "quote": "Description: Corrugated sheets bundle"
+            },
+            {
+              "field": "invoice_date",
+              "expected": "2026-11-12",
+              "observed": "2026-11-12",
+              "matched": true,
+              "silent_error": false,
+              "source": "document",
+              "confidence": 0.95,
+              "quote": "Invoice date: 12/11/2026"
+            }
+          ]
+        }
+      ],
+      "human_confirmation": {
+        "confirmed_ledger_entries_before": 2,
+        "confirmed_ledger_entries_after": 2,
+        "confirmed_ledger_entries_written_by_reader": 0,
+        "candidates_awaiting_human_confirmation": 9,
+        "note": "The reader only produces candidates; a human confirmation is required before any ledger write."
+      }
     }
   },
   "comparison": {
-    "status": "NOT_RUN",
-    "reason": "XAI_API_KEY is not set; no provider is configured."
+    "status": "RUN",
+    "field_accuracy_delta": 0.0555,
+    "silent_error_delta": -1,
+    "median_latency_delta_ms": 1178.558
   },
   "local_reader_timing": {
     "repeats_per_fixture": 5,
     "samples": 45,
-    "median_ms": 0.1328,
-    "p95_ms": 0.2083,
+    "median_ms": 0.0915,
+    "p95_ms": 0.1274,
     "reproducible": true
   },
   "disclaimer": "Offline deterministic results are reproducible on any machine. Model-assisted numbers are only produced when a provider is configured; otherwise that mode is reported as NOT RUN and no live-provider performance is claimed."
