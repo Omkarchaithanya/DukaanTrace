@@ -285,7 +285,7 @@ class DemoSpeechTranscriber:
     """Offline Hindi/Kannada code-switched voice note parser (Candidate drafts only)."""
 
     _AMOUNT = re.compile(
-        r"(?<![\w.])(?P<currency>₹|Rs\.?|INR)?\s*(?P<number>\d[\d,]*(?:\.\d+)?)\s*(?P<scale>lakhs?|lacs?|hazaar|thousand|rupees?|rupaye)?(?![\w.])",
+        r"(?<![\w.])(?P<currency>₹|Rs\.?|INR)?\s*(?P<number>\d[\d,]*(?:\.\d+)?)\s*(?P<scale>lakhs?|lacs?|hazaar|thousand|rupees?|rupaye|रुपये|रुपए|लाख|हजार|ರೂಪಾಯಿ|ಲಕ್ಷ|ಸಾವಿರ)?(?![\w.])",
         re.I,
     )
 
@@ -304,7 +304,13 @@ class DemoSpeechTranscriber:
                 mention = mentions[0]
                 number = mention["number"].replace(",", "")
                 scale = (mention["scale"] or "").lower()
-                places = 7 if scale.startswith("la") else 5 if scale.startswith(("h", "t")) else 2
+                places = (
+                    7
+                    if scale.startswith(("la", "ला", "ಲ"))
+                    else 5
+                    if scale.startswith(("h", "t", "ह", "ಸ"))
+                    else 2
+                )
                 whole, _, fraction = number.partition(".")
                 if len(fraction.rstrip("0")) <= places and len(whole) <= 16:
                     parsed = int(whole + fraction[:places].ljust(places, "0"))

@@ -52,6 +52,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
   const [voiceText, setVoiceText] = useState('');
   const [locale, setLocale] = useState('hi-IN');
   const [listening, setListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
 
@@ -147,6 +148,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
     if (listening) {
       recognitionRef.current?.stop();
       setListening(false);
+      setVoiceStatus('Stopped listening.');
       return;
     }
     const win = window as unknown as {
@@ -173,7 +175,9 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
     };
     const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!Rec) {
-      onError('Browser microphone speech recognition is unavailable here. Type a note or click Load sample.');
+      const msg = 'Browser microphone speech recognition is unavailable here. Type a note or click Load sample.';
+      setVoiceStatus(msg);
+      onError(msg);
       return;
     }
     try {
@@ -181,47 +185,69 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
       rec.lang = locale;
       rec.interimResults = true;
       rec.continuous = false;
+      let latestTranscript = '';
       rec.onresult = (e) => {
         const parts: string[] = [];
         for (let i = 0; i < e.results.length; i += 1) {
-          parts.push(e.results[i][0].transcript);
+          const chunk = e.results[i][0].transcript.trim();
+          if (chunk) parts.push(chunk);
         }
-        setVoiceText(parts.join(' ').trim());
+        latestTranscript = parts.join(' ').trim();
+        setVoiceText(latestTranscript);
       };
       rec.onerror = (e) => {
         setListening(false);
         if (e.error !== 'aborted') {
-          onError(`Microphone error (${e.error}). You can also type or click Load sample.`);
+          const msg = `Microphone error (${e.error}). You can also type or click Load sample.`;
+          setVoiceStatus(msg);
+          onError(msg);
         }
       };
       rec.onend = () => {
         setListening(false);
+        if (latestTranscript.trim()) {
+          setVoiceStatus(`Captured "${latestTranscript.trim()}" — drafting candidate…`);
+          void submitVoiceTranscript(latestTranscript.trim());
+        } else {
+          setVoiceStatus('No speech detected. Speak clearly, type a note, or click Load sample.');
+        }
       };
       recognitionRef.current = rec;
+      setVoiceStatus(`Listening (${locale})… speak now.`);
       setListening(true);
       rec.start();
     } catch {
       setListening(false);
-      onError('Could not start microphone recognition. Type a note or click Load sample.');
+      const msg = 'Could not start microphone recognition. Type a note or click Load sample.';
+      setVoiceStatus(msg);
+      onError(msg);
     }
   }
 
-  async function handleVoiceSubmit() {
+  async function submitVoiceTranscript(textToParse: string) {
+    if (!textToParse.trim()) return;
     setBusy(true);
     setLastBlockedReason(null);
     try {
-      const res = await api.ingestVoice(voiceText, locale);
+      const res = await api.ingestVoice(textToParse, locale);
       setLastCandidate(res.drafts[0] ?? null);
       setSelectedCandidateId(res.drafts[0]?.candidate_id ?? null);
       setConfirmed('');setPreview(null);setSelectedFileLabel(null);
       await onRefresh();
       setSelectedStage(4);
+      setVoiceStatus(`Drafted ${res.drafts.length} candidate(s) in Merchant review.`);
       onSuccess(`Drafted ${res.drafts.length} candidate(s) from ${locale} sandbox parser.`);
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'Voice intake failed');
+      const msg = e instanceof Error ? e.message : 'Voice intake failed';
+      setVoiceStatus(msg);
+      onError(msg);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleVoiceSubmit() {
+    await submitVoiceTranscript(voiceText);
   }
 
   async function handleWebhook(replay: boolean) {
@@ -723,6 +749,11 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
               Parse Voice Note
             </button>
           </div>
+          {voiceStatus && (
+            <p role="status" className="rounded-lg bg-[#F4F8FC] px-2.5 py-1.5 text-[11px] font-medium text-[#002970]">
+              {voiceStatus}
+            </p>
+          )}
         </section>
 
         <section className="rounded-2xl border border-[#DCE8F2] bg-white p-4 shadow-sm space-y-2.5">
