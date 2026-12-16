@@ -206,8 +206,7 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
       rec.onend = () => {
         setListening(false);
         if (latestTranscript.trim()) {
-          setVoiceStatus(`Captured "${latestTranscript.trim()}" — drafting candidate…`);
-          void submitVoiceTranscript(latestTranscript.trim());
+          setVoiceStatus(`Captured "${latestTranscript.trim()}". Review the text above and click Parse Voice Note.`);
         } else {
           setVoiceStatus('No speech detected. Speak clearly, type a note, or click Load sample.');
         }
@@ -225,11 +224,21 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
   }
 
   async function submitVoiceTranscript(textToParse: string) {
-    if (!textToParse.trim()) return;
+    const trimmed = textToParse.trim();
+    if (!trimmed) return;
     setBusy(true);
     setLastBlockedReason(null);
     try {
-      const res = await api.ingestVoice(textToParse, locale);
+      const existing = ledger.pending_candidates.find(
+        (c) => c.evidence_id.startsWith('ev_voice_') && (c.read_text ?? '').trim() === trimmed,
+      );
+      if (existing) {
+        setSelectedCandidateId(existing.candidate_id);
+        setVoiceStatus('This voice note is already drafted in Merchant review.');
+        onSuccess('Voice note already drafted in Merchant review.');
+        return;
+      }
+      const res = await api.ingestVoice(trimmed, locale);
       setLastCandidate(res.drafts[0] ?? null);
       setSelectedCandidateId(res.drafts[0]?.candidate_id ?? null);
       setConfirmed('');setPreview(null);setSelectedFileLabel(null);
