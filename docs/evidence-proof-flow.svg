@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="360" viewBox="0 0 980 360" role="img" aria-labelledby="title desc">
+  <title id="title">DukaanTrace Evidence-to-Proof Flowchart</title>
+  <desc id="desc">Animated step-by-step flowchart showing how a single supplier bill or voice note moves through quarantine, consent-gated extraction, merchant review, append-only sealing, Z3 verification, and permit-bound dossier export.</desc>
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F0FDF4"/>
+      <stop offset="50%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#ECFEFF"/>
+    </linearGradient>
+    <filter id="sh2" x="-5%" y="-5%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#0D9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#E11D48" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    .h1 { font-size: 21px; font-weight: 800; fill: #0F172A; }
+    .sub { font-size: 12.5px; fill: #475569; }
+    .box { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.5; filter: url(#sh2); }
+    .box-teal { fill: #FFFFFF; stroke: #0D9488; stroke-width: 1.8; filter: url(#sh2); }
+    .box-indigo { fill: #EEF2FF; stroke: #4F46E5; stroke-width: 1.8; filter: url(#sh2); }
+    .box-warn { fill: #FFF1F2; stroke: #E11D48; stroke-width: 1.4; }
+    .num { font: 700 10px monospace; fill: #0D9488; }
+    .num-ind { font: 700 10px monospace; fill: #4338CA; }
+    .num-warn { font: 700 10px monospace; fill: #BE123C; }
+    .ttl { font-size: 14px; font-weight: 700; fill: #0F172A; }
+    .dsc { font-size: 11px; fill: #475569; }
+    .wire { fill: none; stroke: #14B8A6; stroke-width: 2; marker-end: url(#arr2); }
+    .wire-warn { fill: none; stroke: #FB7185; stroke-width: 1.6; stroke-dasharray: 4 3; marker-end: url(#arr-warn); }
+    .pulse { fill: none; stroke: #0F766E; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 98; opacity: 0; animation: go 4.8s linear infinite; }
+    @keyframes go {
+      0% { stroke-dashoffset: 0; opacity: 0; }
+      5% { opacity: 1; }
+      24% { stroke-dashoffset: -96; opacity: 1; }
+      26%, 100% { stroke-dashoffset: -100; opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  </style>
+
+  <rect width="980" height="360" rx="18" fill="url(#bg2)" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="32" y="42" class="h1">Evidence Action Trace — Transaction Lifecycle</text>
+  <text x="32" y="62" class="sub">Every step is verifiable: untrusted inputs never touch the ledger without merchant confirmation</text>
+
+  <!-- Connectors -->
+  <path class="wire" d="M212 135 H254"/>
+  <path class="pulse" pathLength="100" d="M212 135 H254" style="animation-delay:0s"/>
+
+  <path class="wire" d="M434 135 H476"/>
+  <path class="pulse" pathLength="100" d="M434 135 H476" style="animation-delay:0.8s"/>
+
+  <path class="wire" d="M656 135 H698"/>
+  <path class="pulse" pathLength="100" d="M656 135 H698" style="animation-delay:1.6s"/>
+
+  <path class="wire" d="M788 184 V224"/>
+  <path class="pulse" pathLength="100" d="M788 184 V224" style="animation-delay:2.4s"/>
+
+  <path class="wire" d="M698 272 H656"/>
+  <path class="pulse" pathLength="100" d="M698 272 H656" style="animation-delay:3.2s"/>
+
+  <path class="wire" d="M476 272 H434"/>
+  <path class="pulse" pathLength="100" d="M476 272 H434" style="animation-delay:3.9s"/>
+
+  <path class="wire-warn" d="M344 184 V224"/>
+
+  <!-- Top Row -->
+  <g transform="translate(32 88)">
+    <rect class="box" width="180" height="94" rx="10"/>
+    <text x="14" y="22" class="num">STEP 1 · INPUT</text>
+    <text x="14" y="45" class="ttl">Upload / Voice</text>
+    <text x="14" y="64" class="dsc">SHA-256 idempotency</text>
+    <text x="14" y="80" class="dsc">&amp; duplicate check</text>
+  </g>
+
+  <g transform="translate(260 88)">
+    <rect class="box-teal" width="174" height="94" rx="10"/>
+    <text x="14" y="22" class="num">STEP 2 · QUARANTINE</text>
+    <text x="14" y="45" class="ttl">Scan &amp; Redact</text>
+    <text x="14" y="64" class="dsc">Blocks PDF 3 Tr /</text>
+    <text x="14" y="80" class="dsc">prompt injection + PII</text>
+  </g>
+
+  <g transform="translate(482 88)">
+    <rect class="box-teal" width="174" height="94" rx="10"/>
+    <text x="14" y="22" class="num">STEP 3 · PROPOSAL</text>
+    <text x="14" y="45" class="ttl">Sourced Fields</text>
+    <text x="14" y="64" class="dsc">Local OCR or opt-in</text>
+    <text x="14" y="80" class="dsc">Gemini / Grok quotes</text>
+  </g>
+
+  <g transform="translate(704 88)">
+    <rect class="box-indigo" width="244" height="94" rx="10"/>
+    <text x="14" y="22" class="num-ind">STEP 4 · MERCHANT GATE</text>
+    <text x="14" y="45" class="ttl">Edit &amp; Confirm</text>
+    <text x="14" y="64" class="dsc">Missing fields trigger abstention</text>
+    <text x="14" y="80" class="dsc">Repeat POST blocked (HTTP 409)</text>
+  </g>
+
+  <!-- Bottom Row -->
+  <g transform="translate(260 226)">
+    <rect class="box-warn" width="174" height="92" rx="10"/>
+    <text x="14" y="22" class="num-warn">BLOCKED · HTTP 422</text>
+    <text x="14" y="45" class="ttl">Quarantined</text>
+    <text x="14" y="64" class="dsc">Audit logged; never</text>
+    <text x="14" y="80" class="dsc">reaches LLM or ledger</text>
+  </g>
+
+  <g transform="translate(482 226)">
+    <rect class="box" width="174" height="92" rx="10"/>
+    <text x="14" y="22" class="num">STEP 6 · VERIFY &amp; Z3</text>
+    <text x="14" y="45" class="ttl">Proof &amp; Dossier</text>
+    <text x="14" y="64" class="dsc">UNSAT payout proof +</text>
+    <text x="14" y="80" class="dsc">10-min export permit</text>
+  </g>
+
+  <g transform="translate(704 226)">
+    <rect class="box-teal" width="244" height="92" rx="10"/>
+    <text x="14" y="22" class="num">STEP 5 · APPEND-ONLY</text>
+    <text x="14" y="45" class="ttl">Sealed Counterfoil</text>
+    <text x="14" y="64" class="dsc">Integer-paise SQLite triggers</text>
+    <text x="14" y="80" class="dsc">SHA-256 chain &amp; Merkle root</text>
+  </g>
+</svg>
