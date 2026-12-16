@@ -42,7 +42,7 @@ Small retail merchants often discover at claim time that flat sum-insured polici
 
 ### System Architecture & Trust Boundaries
 
-[![DukaanTrace System Architecture](docs/architecture-flow.svg)](docs/architecture-flow.svg)
+[![DukaanTrace System Architecture](docs/system-architecture.svg)](docs/system-architecture.svg)
 
 ### Evidence-to-Proof Flowchart
 
