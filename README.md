@@ -11,15 +11,14 @@
   <p>
     <a href="#features">Features</a> ·
     <a href="#architecture">Architecture</a> ·
+    <a href="#quickstart">Run Locally</a> ·
     <a href="#tech-stack">Tech Stack</a> ·
-    <a href="#quickstart">Quickstart</a> ·
     <a href="#verification">Verification</a> ·
-    <a href="docs/STAGE1_SUBMISSION.md">Stage 1 Proposal</a> ·
-    <a href="docs/CASE_STUDY.md">Case Study</a>
+    <a href="#project-structure">Project Structure</a>
   </p>
 </div>
 
-**DukaanTrace** (codename *Paytm Bahi-Sakshi*) is a local-first merchant evidence ledger and insurance-readiness prototype built for the **Paytm Build for India AI Hackathon (Theme 4 · Merchant Business Cover)**.
+**DukaanTrace** is a local-first merchant evidence ledger and formal policy verification prototype.
 
 > **"Evidence before the loss. A clear explanation before the decision."**
 
@@ -67,19 +66,6 @@ flowchart LR
 
 ---
 
-## Tech Stack
-
-| Layer | Technologies |
-|---|---|
-| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, Tesseract.js (local English OCR), Web Speech API |
-| **Backend** | Python 3.12+, FastAPI, Uvicorn, Pydantic v2, ReportLab (PDF), `pypdf` |
-| **Database & Integrity** | SQLite with `BEFORE UPDATE` / `BEFORE DELETE` triggers, SHA-256 counterfoil chain, Merkle root |
-| **AI & Speech (Opt-In)** | Google Gemini Vision/Text, xAI Grok, Sarvam AI `bulbul:v3` TTS |
-| **Formal Verification** | `z3-solver` (SMT counterexample proofs & deterministic abstention) |
-| **Testing & Evals** | `pytest`, custom offline adversarial eval suite (`evals/run_evals.py`), AI lift benchmark (`evals/ai_task_eval.py`), Playwright |
-
----
-
 ## Quickstart
 
 From the repository root in **Windows PowerShell** (Python 3.12+ and Node.js 22+):
@@ -103,6 +89,19 @@ npm --prefix frontend run build
 3. For frontend hot-reload, run `npm --prefix frontend run dev` in a second terminal while FastAPI runs on port `8008`.
 
 </details>
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, Tesseract.js (local English OCR), Web Speech API |
+| **Backend** | Python 3.12+, FastAPI, Uvicorn, Pydantic v2, ReportLab (PDF), `pypdf` |
+| **Database & Integrity** | SQLite with `BEFORE UPDATE` / `BEFORE DELETE` triggers, SHA-256 counterfoil chain, Merkle root |
+| **AI & Speech (Opt-In)** | Google Gemini Vision/Text, xAI Grok, Sarvam AI `bulbul:v3` TTS |
+| **Formal Verification** | `z3-solver` (SMT counterexample proofs & deterministic abstention) |
+| **Testing & Evals** | `pytest`, custom offline adversarial eval suite (`evals/run_evals.py`), AI lift benchmark (`evals/ai_task_eval.py`), Playwright |
 
 ---
 
@@ -142,16 +141,8 @@ npm --prefix frontend run build
 │   ├── src/components/           # Ledger, Intake, Counterfoil, Policy Z3, Replay, Mobile
 │   └── tests/workspaces.mjs      # Playwright E2E harness
 ├── evals/                        # Offline adversarial + AI lift benchmarks
-└── docs/                         # SVGs, Stage 1 one-pager, case study, architecture
+└── docs/                         # Animated SVGs & technical architecture docs
 ```
 
----
-
-## Hackathon Submission & Sandbox Notice
-
-- **Stage 1 Proposal (8-Point Pitch):** [docs/STAGE1_SUBMISSION.md](docs/STAGE1_SUBMISSION.md)
-- **Detailed Case Study:** [docs/CASE_STUDY.md](docs/CASE_STUDY.md)
-- **Architecture & Engineering Handoff:** [docs/architecture.md](docs/architecture.md) · [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md)
-
 > [!NOTE]
-> **Hackathon Prototype Notice:** DukaanTrace is not Paytm production software, not an insurer, and does not move money, issue quotes, or settle claims. Settlement webhooks, Soundbox triggers, and PIBPL broker submissions are labelled local simulators, and the SHA-256 hash chain is a tamper-evident local demo record rather than a legal digital signature.
+> **Prototype Notice:** DukaanTrace is a local hackathon prototype — not Paytm production software, not an insurer, and does not move money, issue quotes, or settle claims. Settlement webhooks, Soundbox triggers, and broker queue submissions are labelled local simulators, and the SHA-256 hash chain is a tamper-evident local demo record rather than a legal digital signature.
