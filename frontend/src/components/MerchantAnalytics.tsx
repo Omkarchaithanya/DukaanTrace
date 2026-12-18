@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Camera,
   CheckCircle2,
   FileCheck2,
+  IndianRupee,
   PlayCircle,
+  ShieldAlert,
+  TrendingUp,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -35,48 +39,70 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const stockPaise = ledger.total_confirmed_stock_paise;
+  const equipFormatted = ledger.total_confirmed_equipment_formatted;
   const coverPaise = ledger.sum_insured_paise || 1;
   const diffPaise = coverPaise - stockPaise;
   const isOver = stockPaise > coverPaise;
+  const exposurePaise = Math.max(0, stockPaise - coverPaise);
+  const payoutRatioPct = stockPaise > 0 ? Math.min(100, Math.round((coverPaise / stockPaise) * 100)) : 100;
   const rawPct = Math.round((stockPaise / coverPaise) * 100);
-  const gaugeAngle = Math.min(180, Math.round((Math.min(130, rawPct) / 130) * 180));
+
+  // Interactive What-If Loss Simulator (integer paise, illustrative Average Clause)
+  const maxLossPaise = Math.max(10_000_000, stockPaise);
+  const defaultLossPaise = Math.min(stockPaise || 10_000_000, 30_000_000);
+  const [whatIfLossPaise, setWhatIfLossPaise] = useState<number>(defaultLossPaise);
+  const clampedLossPaise = Math.min(whatIfLossPaise, maxLossPaise);
+  const estPayoutPaise =
+    stockPaise > coverPaise && stockPaise > 0
+      ? Math.floor((clampedLossPaise * coverPaise) / stockPaise)
+      : Math.min(clampedLossPaise, coverPaise);
+  const estHaircutPaise = Math.max(0, clampedLossPaise - estPayoutPaise);
+  const payoutSharePct = clampedLossPaise > 0 ? Math.round((estPayoutPaise / clampedLossPaise) * 100) : 100;
 
   const sortedAsc = useMemo(
     () => [...ledger.entries].sort((a, b) => a.seq_no - b.seq_no),
     [ledger.entries],
   );
 
-  const filteredAsc = useMemo(
+  const stockEntriesAsc = useMemo(
+    () => sortedAsc.filter((e) => e.entry_type !== 'ADD_ASSET'),
+    [sortedAsc],
+  );
+
+  const filteredStockAsc = useMemo(
     () =>
-      sortedAsc.filter((e) => {
+      stockEntriesAsc.filter((e) => {
         if (selectedSupplier === 'ALL') return true;
         return (e.supplier_name || 'Other').replace(/\s*\(Demo\)$/, '') === selectedSupplier;
       }),
-    [sortedAsc, selectedSupplier],
+    [stockEntriesAsc, selectedSupplier],
   );
 
   // Running stock series for Bar Chart
   const barSeries = useMemo(() => {
     let running = 0;
-    return filteredAsc.map((e) => {
+    return filteredStockAsc.map((e) => {
       if (e.entry_type === 'REVERSAL') running -= e.amount_paise;
-      else if (e.entry_type !== 'ADD_ASSET') running += e.amount_paise;
+      else running += e.amount_paise;
       return { entry: e, runningPaise: Math.max(0, running) };
     });
-  }, [filteredAsc]);
+  }, [filteredStockAsc]);
 
-  const maxBarPaise = Math.max(coverPaise, ...barSeries.map((b) => b.runningPaise), 1);
+  const maxBarPaise = Math.max(coverPaise * 1.1, ...barSeries.map((b) => b.runningPaise), 1);
+  const coverLinePct = Math.min(96, Math.round((coverPaise / maxBarPaise) * 100));
 
-  // Supplier Donut Breakdown
+  // All Confirmed Suppliers & Assets Breakdown (Stock + Equipment)
   const supplierSlices = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { paise: number; kind: 'Stock' | 'Equipment' }>();
     for (const e of sortedAsc) {
-      if (e.entry_type === 'REVERSAL' || e.entry_type === 'ADD_ASSET') continue;
+      if (e.entry_type === 'REVERSAL') continue;
       const name = (e.supplier_name || 'Other').replace(/\s*\(Demo\)$/, '');
-      map.set(name, (map.get(name) ?? 0) + e.amount_paise);
+      const kind = e.entry_type === 'ADD_ASSET' ? 'Equipment' : 'Stock';
+      const prev = map.get(name);
+      map.set(name, { paise: (prev?.paise ?? 0) + e.amount_paise, kind });
     }
     const items = Array.from(map.entries())
-      .map(([name, paise]) => ({ name, paise }))
+      .map(([name, info]) => ({ name, paise: info.paise, kind: info.kind }))
       .sort((a, b) => b.paise - a.paise);
     const total = items.reduce((s, x) => s + x.paise, 0) || 1;
     let cum = 0;
@@ -111,11 +137,11 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
     const text =
       lang === 'hi'
         ? isOver
-          ? `Savdhaan! Aapki dukaan mein ${formatInr(stockPaise)} ka maal hai, jo aapki ${formatInr(coverPaise)} ki suraksha seema se ${formatInr(Math.abs(diffPaise))} zyada hai.`
-          : `Sab theek hai. Aapki dukaan mein ${formatInr(stockPaise)} ka maal hai, jo ${formatInr(coverPaise)} ki suraksha seema ke andar hai. Abhi ${formatInr(diffPaise)} ki jagah baaki hai.`
+          ? `Savdhaan! Aapki dukaan mein ${formatInr(stockPaise)} ka maal hai, jo ${formatInr(coverPaise)} ki suraksha seema se ${formatInr(exposurePaise)} zyada hai. Nuksaan hone par sirf ${payoutRatioPct} pratishat hi cover milega.`
+          : `Sab theek hai. Aapki dukaan mein ${formatInr(stockPaise)} ka maal hai, jo ${formatInr(coverPaise)} ki suraksha seema ke andar hai.`
         : isOver
-          ? `Careful! Your shop has ${formatInr(stockPaise)} in goods, which is ${formatInr(Math.abs(diffPaise))} above your ${formatInr(coverPaise)} cover limit.`
-          : `All safe! Your shop has ${formatInr(stockPaise)} in goods, safely inside your ${formatInr(coverPaise)} cover limit with ${formatInr(diffPaise)} free room left.`;
+          ? `Attention! Your shop holds ${formatInr(stockPaise)} in confirmed stock, which is ${formatInr(exposurePaise)} above your ${formatInr(coverPaise)} cover limit. Under the demo Average Clause, only ${payoutRatioPct}% of a partial loss is covered.`
+          : `All clear! Your ${formatInr(stockPaise)} stock is inside your ${formatInr(coverPaise)} demo cover limit.`;
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
     utter.onstart = () => setSpeakingLang(lang);
@@ -131,14 +157,14 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
       className="rounded-2xl border border-[#DCE8F2] bg-white p-5 shadow-xs space-y-5"
       aria-label="Merchant Analytics Dashboard"
     >
-      {/* Header + Bilingual Audio Controls (For Non-Readers & Readers Alike) */}
+      {/* Header + Bilingual Audio Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE8F2] pb-3.5">
         <div>
           <h2 className="text-base font-extrabold text-[#002970]">
-            Shop Analytics &amp; Safety View
+            Shop Business &amp; Protection Analyzer
           </h2>
           <p className="text-xs text-[#64748B]">
-            Visual traffic-light, countable blocks, and interactive charts — tap Listen for voice explanation
+            Executive summary, what-if loss impact, bill-by-bill cover threshold, and supplier mix
           </p>
         </div>
 
@@ -170,94 +196,168 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
         </div>
       </div>
 
-      {/* Row 1: Traffic-Light Speedometer + Countable 10-Block Pictogram */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Traffic-Light Safety Dial */}
-        <div
-          className={`rounded-2xl border p-4 lg:col-span-4 flex flex-col items-center justify-between text-center ${
-            isOver ? 'border-[#F59E0B]/50 bg-[#FFFBEB]' : 'border-[#10B981]/40 bg-[#ECFDF5]'
-          }`}
-        >
-          <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
-            {isOver ? (
-              <span className="inline-flex items-center gap-1 text-[#B45309]">
-                <AlertTriangle className="h-4 w-4" /> Overflow Warning
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[#047857]">
-                <CheckCircle2 className="h-4 w-4" /> Shop Safe
-              </span>
-            )}
+      {/* Row 1: 4 Executive KPI Cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-[#DCE8F2] bg-[#F8FBFE] p-3.5">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>CONFIRMED STOCK</span>
+            <TrendingUp className="h-3.5 w-3.5 text-[#007BC4]" />
           </div>
-
-          <svg viewBox="0 0 140 82" className="my-1 w-44">
-            <path
-              d="M 16 70 A 54 54 0 0 1 124 70"
-              fill="none"
-              stroke="#E2E8F0"
-              strokeWidth="12"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 16 70 A 54 54 0 0 1 124 70"
-              fill="none"
-              stroke={isOver ? '#D97706' : '#059669'}
-              strokeWidth="12"
-              strokeLinecap="round"
-              strokeDasharray={`${Math.round((gaugeAngle / 180) * 169.6)} 169.6`}
-            />
-            <text
-              x="70"
-              y="58"
-              textAnchor="middle"
-              className="fill-[#002970] text-[18px] font-extrabold"
-            >
-              {rawPct}%
-            </text>
-            <text
-              x="70"
-              y="72"
-              textAnchor="middle"
-              className="fill-[#475569] text-[8px] font-bold"
-            >
-              {isOver ? 'ABOVE COVER LIMIT' : 'COVER USED'}
-            </text>
-          </svg>
-
-          <div className="text-xs font-bold text-[#10233F]">
-            {isOver
-              ? `${formatInr(Math.abs(diffPaise))} not covered`
-              : `${formatInr(diffPaise)} safe room left`}
+          <div className="tabular-inr mt-1 text-xl font-extrabold text-[#002970]">
+            {formatInr(stockPaise)}
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            {equipFormatted && equipFormatted !== '₹0.00' ? `+ ${equipFormatted} shop equipment` : 'Verified Bahi inventory'}
           </div>
         </div>
 
-        {/* Countable 10-Block Pictogram (Easy for Anyone to Understand Visually) */}
-        <div className="rounded-2xl border border-[#DCE8F2] bg-[#F8FBFE] p-4 lg:col-span-8 flex flex-col justify-between space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl border border-[#DCE8F2] bg-[#F8FBFE] p-3.5">
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#64748B]">
+            <span>DEMO POLICY COVER</span>
+            <IndianRupee className="h-3.5 w-3.5 text-[#059669]" />
+          </div>
+          <div className="tabular-inr mt-1 text-xl font-extrabold text-[#002970]">
+            {formatInr(coverPaise)}
+          </div>
+          <div className="mt-1 text-[11px] text-[#64748B]">
+            {rawPct}% of cover limit used
+          </div>
+        </div>
+
+        <div
+          className={`rounded-xl border p-3.5 ${
+            isOver ? 'border-[#DC2626]/40 bg-[#FEF2F2]' : 'border-[#10B981]/40 bg-[#ECFDF5]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-bold">
+            <span className={isOver ? 'text-[#991B1B]' : 'text-[#065F46]'}>
+              {isOver ? 'UNCOVERED EXPOSURE' : 'SAFE COVER ROOM'}
+            </span>
+            {isOver ? (
+              <ShieldAlert className="h-3.5 w-3.5 text-[#DC2626]" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" />
+            )}
+          </div>
+          <div className={`tabular-inr mt-1 text-xl font-extrabold ${isOver ? 'text-[#DC2626]' : 'text-[#059669]'}`}>
+            {isOver ? formatInr(exposurePaise) : formatInr(Math.max(0, diffPaise))}
+          </div>
+          <div className={`mt-1 text-[11px] ${isOver ? 'text-[#991B1B]' : 'text-[#047857]'}`}>
+            {isOver ? 'Stock exceeds demo cover' : 'Inside cover limit'}
+          </div>
+        </div>
+
+        <div
+          className={`rounded-xl border p-3.5 ${
+            isOver ? 'border-[#F59E0B]/50 bg-[#FFFBEB]' : 'border-[#10B981]/40 bg-[#ECFDF5]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-bold">
+            <span className={isOver ? 'text-[#92400E]' : 'text-[#065F46]'}>PAYOUT STRENGTH</span>
+            <AlertTriangle className={`h-3.5 w-3.5 ${isOver ? 'text-[#D97706]' : 'text-[#059669]'}`} />
+          </div>
+          <div className={`tabular-inr mt-1 text-xl font-extrabold ${isOver ? 'text-[#B45309]' : 'text-[#059669]'}`}>
+            {payoutRatioPct}% Covered
+          </div>
+          <div className={`mt-1 text-[11px] ${isOver ? 'text-[#92400E]' : 'text-[#047857]'}`}>
+            {isOver ? `${100 - payoutRatioPct}% Average Clause cut` : 'No under-insurance cut'}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Interactive What-If Loss Analyzer + Visual Shop Shelf Meter */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Interactive What-If Simulator */}
+        <div className="rounded-2xl border border-[#DCE8F2] bg-[#F8FBFE] p-4 lg:col-span-6 flex flex-col justify-between space-y-3">
+          <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-extrabold text-[#002970]">
-                Picture View: How Full Is Your Shop Cover?
+                Interactive What-If Loss Analyzer (Illustrative)
               </div>
               <div className="text-[11px] text-[#64748B]">
-                Each box = 10% of your {formatInr(coverPaise)} cover ({formatInr(Math.round(coverPaise / 10))} per box)
+                Slide to see how under-insurance affects a partial loss payout
               </div>
             </div>
-            <div className="flex items-center gap-3 text-[10px] font-bold">
-              <span className="inline-flex items-center gap-1 text-[#007BC4]">
-                <span className="h-3 w-3 rounded bg-[#007BC4]" /> Covered Goods
-              </span>
-              <span className="inline-flex items-center gap-1 text-[#64748B]">
-                <span className="h-3 w-3 rounded bg-[#DCE8F2]" /> Free Space
-              </span>
-              {extraBlocks > 0 && (
-                <span className="inline-flex items-center gap-1 text-[#DC2626]">
-                  <span className="h-3 w-3 rounded bg-[#DC2626]" /> Uncovered
-                </span>
+            <span className="rounded-full bg-[#E8F7FF] px-2.5 py-0.5 text-[10px] font-bold text-[#007BC4]">
+              {payoutSharePct}% Payout
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-[#475569]">If flood / fire damages stock worth:</span>
+              <span className="tabular-inr text-[#002970]">{formatInr(clampedLossPaise)}</span>
+            </div>
+            <input
+              type="range"
+              aria-label="Hypothetical stock loss simulator"
+              min={5_000_000}
+              max={maxLossPaise}
+              step={2_500_000}
+              value={clampedLossPaise}
+              onChange={(e) => setWhatIfLossPaise(Number(e.target.value))}
+              className="w-full accent-[#007BC4]"
+            />
+          </div>
+
+          {/* Stacked Payout vs Haircut Bar */}
+          <div className="space-y-1.5">
+            <div className="flex h-7 w-full overflow-hidden rounded-lg border border-[#DCE8F2] bg-white">
+              <div
+                className="flex items-center justify-center bg-[#059669] text-[10px] font-bold text-white transition-all"
+                style={{ width: `${payoutSharePct}%` }}
+              >
+                {payoutSharePct >= 25 ? `Demo Payout ${formatInrCompact(estPayoutPaise)}` : ''}
+              </div>
+              {estHaircutPaise > 0 && (
+                <div
+                  className="flex items-center justify-center bg-[#DC2626] text-[10px] font-bold text-white transition-all"
+                  style={{ width: `${100 - payoutSharePct}%` }}
+                >
+                  {100 - payoutSharePct >= 18 ? `Cut ${formatInrCompact(estHaircutPaise)}` : ''}
+                </div>
               )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-[#047857]">
+                Estimated demo payout: <b className="tabular-inr">{formatInr(estPayoutPaise)}</b>
+              </span>
+              <span className="font-semibold text-[#DC2626]">
+                Uncovered loss: <b className="tabular-inr">{formatInr(estHaircutPaise)}</b>
+              </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-10 gap-1.5 py-2" aria-label="10-block cover fullness meter">
+          <div className="flex items-center justify-between gap-2 border-t border-[#DCE8F2] pt-2.5 text-[11px]">
+            <span className="text-[#475569]">
+              {isOver
+                ? `Top-up gap of ${formatInr(exposurePaise)} removes this haircut.`
+                : 'Your cover matches your current stock.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('policy')}
+              className="inline-flex shrink-0 items-center gap-1 font-bold text-[#007BC4] hover:underline"
+            >
+              Verify in Z3 <ArrowRight className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+
+        {/* Visual Shop Shelf Meter + Quick Actions */}
+        <div className="rounded-2xl border border-[#DCE8F2] bg-[#F8FBFE] p-4 lg:col-span-6 flex flex-col justify-between space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-extrabold text-[#002970]">
+                Shop Shelf Capacity (Each Box = {formatInrCompact(Math.round(coverPaise / 10))})
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                10 blue boxes = {formatInr(coverPaise)} cover · red boxes = uncovered overflow
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-10 gap-1.5 py-1" aria-label="10-block cover fullness meter">
             {Array.from({ length: 10 }).map((_, idx) => {
               const filled = idx < filledBlocks;
               return (
@@ -278,14 +378,13 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
 
           {extraBlocks > 0 && (
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-bold text-[#DC2626]">Overflow:</span>
+              <span className="text-[10px] font-bold text-[#DC2626]">Overflow ({formatInr(exposurePaise)}):</span>
               {Array.from({ length: extraBlocks }).map((_, idx) => (
                 <div key={idx} className="h-5 w-8 rounded bg-[#DC2626]" />
               ))}
             </div>
           )}
 
-          {/* 3 Quick Action Buttons */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-1">
             <button
               type="button"
@@ -315,17 +414,17 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
         </div>
       </div>
 
-      {/* Row 2: Analyst Charts — Bill-by-Bill Stock Bar Chart + Interactive Supplier Donut */}
+      {/* Row 3: Cumulative Stock Growth vs Cover Limit + Supplier & Asset Mix */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Bar Chart */}
+        {/* Stock Bar Chart with Cover Threshold Line */}
         <div className="rounded-2xl border border-[#DCE8F2] bg-[#F8FBFE] p-4 lg:col-span-6 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-extrabold text-[#002970]">
-                Bill-by-Bill Stock Growth
+                Stock Growth vs Cover Limit
               </div>
               <div className="text-[11px] text-[#64748B]">
-                Click any bar to open that bill&apos;s receipt
+                Dashed line = {formatInr(coverPaise)} cover · click a bar to inspect receipt
               </div>
             </div>
             {activeBar && (
@@ -334,63 +433,79 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
                   #{activeBar.entry.seq_no} · {activeBar.entry.supplier_name}
                 </div>
                 <div className="tabular-inr text-xs font-extrabold text-[#002970]">
-                  {formatInr(activeBar.runningPaise)}
+                  Running: {formatInr(activeBar.runningPaise)}
                 </div>
               </div>
             )}
           </div>
 
-          <div className="mt-4 flex h-[150px] items-end gap-2.5 border-b border-[#DCE8F2] pb-1">
-            {barSeries.map((pt, idx) => {
-              const hPct = Math.max(10, Math.round((pt.runningPaise / maxBarPaise) * 100));
-              const isHovered = hoverIdx === idx;
-              return (
-                <button
-                  key={pt.entry.entry_id}
-                  type="button"
-                  onMouseEnter={() => setHoverIdx(idx)}
-                  onMouseLeave={() => setHoverIdx(null)}
-                  onClick={() => onSelectEntry?.(pt.entry.entry_id)}
-                  className="group flex h-full flex-1 flex-col items-center justify-end focus:outline-none"
-                >
-                  <span className="mb-1 text-[9px] font-bold text-[#002970]">
-                    {formatInrCompact(pt.runningPaise)}
-                  </span>
-                  <div
-                    className={`w-full max-w-[42px] rounded-t-lg transition-all ${
-                      pt.runningPaise > coverPaise
-                        ? 'bg-gradient-to-t from-[#D97706] to-[#F59E0B]'
-                        : isHovered
-                          ? 'bg-gradient-to-t from-[#002970] to-[#00BAF2]'
-                          : 'bg-gradient-to-t from-[#002970] to-[#007BC4]'
-                    }`}
-                    style={{ height: `${hPct}%` }}
-                  />
-                </button>
-              );
-            })}
+          <div className="relative mt-5 flex h-[156px] items-end gap-4 border-b border-[#DCE8F2] px-4 pb-1">
+            {/* Dashed Cover Limit Reference Line */}
+            <div
+              className="pointer-events-none absolute left-0 right-0 border-t-2 border-dashed border-[#DC2626]/65"
+              style={{ bottom: `${coverLinePct}%` }}
+            >
+              <span className="absolute -top-4 right-1 rounded bg-[#FEF2F2] px-1.5 py-0.5 text-[9px] font-bold text-[#DC2626]">
+                Cover Limit {formatInrCompact(coverPaise)}
+              </span>
+            </div>
+
+            {barSeries.length === 0 ? (
+              <div className="flex h-full w-full items-center justify-center text-xs text-[#64748B]">
+                No stock entries match the selected filter.
+              </div>
+            ) : (
+              barSeries.map((pt, idx) => {
+                const hPct = Math.max(12, Math.round((pt.runningPaise / maxBarPaise) * 100));
+                const isHovered = hoverIdx === idx;
+                return (
+                  <button
+                    key={pt.entry.entry_id}
+                    type="button"
+                    onMouseEnter={() => setHoverIdx(idx)}
+                    onMouseLeave={() => setHoverIdx(null)}
+                    onClick={() => onSelectEntry?.(pt.entry.entry_id)}
+                    className="group relative z-10 flex h-full flex-1 flex-col items-center justify-end focus:outline-none"
+                  >
+                    <span className="mb-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-extrabold text-[#002970] shadow-2xs">
+                      {formatInrCompact(pt.runningPaise)}
+                    </span>
+                    <div
+                      className={`w-full max-w-[64px] rounded-t-xl transition-all ${
+                        pt.runningPaise > coverPaise
+                          ? 'bg-gradient-to-t from-[#D97706] to-[#F59E0B]'
+                          : isHovered
+                            ? 'bg-gradient-to-t from-[#002970] to-[#00BAF2]'
+                            : 'bg-gradient-to-t from-[#002970] to-[#007BC4]'
+                      }`}
+                      style={{ height: `${hPct}%` }}
+                    />
+                  </button>
+                );
+              })
+            )}
           </div>
-          <div className="mt-1.5 flex gap-2.5">
+          <div className="mt-1.5 flex gap-4 px-4">
             {barSeries.map((pt) => (
               <div
                 key={pt.entry.entry_id}
                 className="flex-1 truncate text-center text-[10px] font-bold text-[#64748B]"
               >
-                #{pt.entry.seq_no}
+                #{pt.entry.seq_no} · {(pt.entry.supplier_name || '').split(' ')[0]}
               </div>
             ))}
           </div>
         </div>
 
-        {/* Supplier Donut Chart */}
+        {/* Supplier & Asset Breakdown */}
         <div className="rounded-2xl border border-[#DCE8F2] bg-[#F8FBFE] p-4 lg:col-span-6 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-extrabold text-[#002970]">
-                Where My Goods Came From
+                Supplier &amp; Equipment Breakdown
               </div>
               <div className="text-[11px] text-[#64748B]">
-                Tap a supplier to filter the bar chart
+                Tap a stock supplier to filter the growth chart
               </div>
             </div>
             {selectedSupplier !== 'ALL' && (
@@ -404,8 +519,8 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-4">
-            <svg viewBox="0 0 42 42" className="h-28 w-28 shrink-0">
+          <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
+            <svg viewBox="0 0 42 42" className="mx-auto h-32 w-32 shrink-0 sm:mx-0">
               <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#DCE8F2" strokeWidth="5.5" />
               {supplierSlices.map((seg) => (
                 <circle
@@ -420,6 +535,7 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
                   strokeDashoffset={25 - seg.startPct}
                   className="cursor-pointer transition-all"
                   onClick={() =>
+                    seg.kind === 'Stock' &&
                     setSelectedSupplier((prev) => (prev === seg.name ? 'ALL' : seg.name))
                   }
                 />
@@ -428,7 +544,7 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
                 x="21"
                 y="20"
                 textAnchor="middle"
-                className="fill-[#002970] text-[4.5px] font-extrabold"
+                className="fill-[#002970] text-[4.4px] font-extrabold"
               >
                 {formatInrCompact(totalSupplierPaise)}
               </text>
@@ -436,38 +552,50 @@ export function MerchantAnalytics({ ledger, onSelectEntry, onNavigate }: Props) 
                 x="21"
                 y="25"
                 textAnchor="middle"
-                className="fill-[#64748B] text-[2.8px] font-semibold"
+                className="fill-[#64748B] text-[2.6px] font-semibold"
               >
-                ALL GOODS
+                TOTAL LEDGER
               </text>
             </svg>
 
-            <div className="min-w-0 flex-1 space-y-1.5">
-              {supplierSlices.slice(0, 4).map((s) => {
+            <div className="min-w-0 flex-1 space-y-2">
+              {supplierSlices.slice(0, 5).map((s) => {
                 const active = selectedSupplier === s.name;
                 return (
                   <button
                     key={s.name}
                     type="button"
                     onClick={() =>
+                      s.kind === 'Stock' &&
                       setSelectedSupplier((prev) => (prev === s.name ? 'ALL' : s.name))
                     }
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
+                    className={`w-full rounded-xl border p-2.5 text-left text-[11px] transition ${
                       active
                         ? 'border-[#007BC4] bg-[#E8F7FF]'
                         : 'border-[#DCE8F2] bg-white hover:border-[#00BAF2]'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: s.color }}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: s.color }}
+                        />
+                        <span className="truncate font-bold text-[#10233F]">{s.name}</span>
+                        <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[9px] font-bold text-[#475569]">
+                          {s.kind}
+                        </span>
+                      </span>
+                      <span className="tabular-inr shrink-0 font-extrabold text-[#002970]">
+                        {formatInr(s.paise)} ({s.pctRounded}%)
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${Math.max(4, s.pctRounded)}%`, backgroundColor: s.color }}
                       />
-                      <span className="truncate font-bold text-[#10233F]">{s.name}</span>
-                    </span>
-                    <span className="tabular-inr shrink-0 font-extrabold text-[#002970]">
-                      {formatInr(s.paise)} ({s.pctRounded}%)
-                    </span>
+                    </div>
                   </button>
                 );
               })}
