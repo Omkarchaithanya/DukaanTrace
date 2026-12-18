@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
   Edit3,
   FileText,
+  FolderUp,
   Mic,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { billFixture, heldOutInvoiceFixture } from '../billFixture';
 import { parseRupees, decimalRupees } from '../money';
@@ -54,11 +57,78 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
   const [listening, setListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
+
+  function stopCameraStream() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOpen(false);
+  }
 
   useEffect(() => () => {
     recognitionRef.current?.stop();
+    streamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
+
+  async function openCamera() {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      setCameraError('Live camera access was unavailable — opening device photo picker.');
+      cameraInputRef.current?.click();
+    }
+  }
+
+  function captureCameraPhoto() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      onError('Camera preview is not ready yet. Please try again.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          onError('Could not capture photo from camera.');
+          return;
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const file = new File([blob], `camera_bill_${stamp}.jpg`, { type: 'image/jpeg' });
+        stopCameraStream();
+        void handleFileUpload(file);
+      },
+      'image/jpeg',
+      0.92,
+    );
+  }
 
   const pendingNow = ledger.pending_candidates.filter((c) => !confirmedEntries[c.candidate_id]);
   // The active candidate is always a real, still-pending candidate. Once a
@@ -618,7 +688,9 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
             </span>
             <span className="mt-0.5 text-[10px] text-[#64748B]">English image OCR · PDF text · 5 MB maximum. When configured, Grok receives masked bill text to suggest exact quotes.</span>
             <input
+              ref={fileInputRef}
               type="file"
+              accept=".png,.jpg,.jpeg,.pdf,.txt,.json"
               className="sr-only"
               aria-label="Upload supplier evidence" disabled={busy}
               onChange={(e) => {
@@ -627,7 +699,78 @@ export function IntakeReview({ ledger, onRefresh, onError, onSuccess, onOpenCoun
                 e.currentTarget.value = '';
               }}
             />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              aria-label="Capture bill photo with device camera"
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleFileUpload(f);
+                e.currentTarget.value = '';
+              }}
+            />
           </label>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE8F2] bg-[#F8FBFE] px-3 py-2 text-xs font-bold text-[#002970] hover:border-[#007BC4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4] disabled:opacity-50"
+            >
+              <FolderUp className="h-3.5 w-3.5 text-[#007BC4]" />
+              From System
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void (cameraOpen ? stopCameraStream() : openCamera())}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#007BC4]/40 bg-[#E8F7FF] px-3 py-2 text-xs font-bold text-[#002970] hover:bg-[#D6F0FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007BC4] disabled:opacity-50"
+            >
+              <Camera className="h-3.5 w-3.5 text-[#007BC4]" />
+              {cameraOpen ? 'Close Camera' : 'From Camera'}
+            </button>
+          </div>
+
+          {cameraError && (
+            <p role="status" className="text-[11px] font-medium text-[#64748B]">
+              {cameraError}
+            </p>
+          )}
+
+          {cameraOpen && (
+            <div className="space-y-2 rounded-xl border border-[#007BC4]/40 bg-[#001B44] p-2.5">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="w-full max-h-64 rounded-lg bg-black object-cover"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={captureCameraPhoto}
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#00BAF2] px-3 py-2 text-xs font-bold text-[#001B44] hover:bg-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Capture Bill Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={stopCameraStream}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-white/25 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {preview && (preview.type.startsWith('image/') ? <img className="intake-preview" src={preview.url} alt="Submitted source document"/> : <a className="text-action" href={preview.url} download={selectedFileLabel ?? 'source'}>Download submitted source</a>)}
           {selectedFileLabel && (
