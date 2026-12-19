@@ -116,7 +116,7 @@ npm --prefix frontend run build
 
 | Suite | Result | What It Proves |
 |---|---|---|
-| **Backend `pytest`** | **95 passed**, 1 warning | Integer paise, append-only triggers, quarantine, permits, consent, Z3 proofs, voice provenance, concurrency. |
+| **Backend `pytest`** | **95 passed** | Integer paise, append-only triggers, quarantine, permits, consent, Z3 proofs, voice provenance, concurrency. |
 | **Offline Evals (`run_evals.py`)** | **28 / 28 passed** | Tamper detection, prompt-injection & PII gates, Z3 `UNSAT` counterexample proofs & abstentions, voice slots. |
 | **AI Task Eval (`ai_task_eval.py`)** | `no_ai`: **88.9%** (1 silent error) · `model_assisted` (Gemini): **94.4%** (**0 silent errors**) | Measured on 9 held-out unfamiliar invoices; proves AI lift without fabricating metrics. |
 | **Frontend Build** | **Passed** | TypeScript (`tsc -b`) + Vite production bundle. |
